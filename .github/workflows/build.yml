@@ -8,6 +8,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Arrange project
+        run: |
+          mkdir -p app/src/main/java/com/hm/share app/src/main/assets app/src/main/res/drawable
+          mv -f AndroidManifest.xml app/src/main/ || true
+          mv -f *.kt app/src/main/java/com/hm/share/ || true
+          mv -f index.html app/src/main/assets/ || true
+          mv -f ic_launcher.xml app/src/main/res/drawable/ || true
+          mv -f app-build.gradle.kts app/build.gradle.kts || true
+          find . -path ./.git -prune -o -type f -print | sort
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
