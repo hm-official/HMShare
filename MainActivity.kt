@@ -48,7 +48,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
@@ -110,6 +116,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()))
         Lang.init(this)
+        Prefs.init(this)
         ShareState.loadHistory(this)
         setContent { AppTheme { Root() } }
     }
@@ -117,7 +124,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppTheme(content: @Composable () -> Unit) {
-    val scheme = if (isSystemInDarkTheme())
+    val dark = when (Prefs.theme) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
+    }
+    val scheme = if (dark)
         darkColorScheme(
             primary = Color(0xFF64B5F6), onPrimary = Color(0xFF00213A),
             background = Color(0xFF0E1621), surface = Color(0xFF172433),
@@ -290,7 +302,8 @@ private fun Root() {
         "home" -> Home(
             onSend = { pickMode = "send"; screen = "pick" },
             onReceive = { screen = "receive" },
-            onFiles = { screen = "files" }
+            onFiles = { screen = "files" },
+            onSettings = { screen = "settings" }
         )
         "pick" -> Pick(
             mode = pickMode,
@@ -302,6 +315,7 @@ private fun Root() {
             onPickPc = { pickMode = "pc"; screen = "pick" }
         )
         "transfer" -> TransferScreen(onBack = { screen = "home" })
+        "settings" -> SettingsScreen(onBack = { screen = "home" })
         else -> FilesScreen(onBack = { screen = "home" })
     }
 }
@@ -340,7 +354,7 @@ private fun StepRow(icon: ImageVector, title: String, text: String) {
 }
 
 @Composable
-private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit) {
+private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -360,6 +374,8 @@ private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit)
                     color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall
                 )
             }
+            RoundIconButton(Ic.Gear, onSettings)
+            Spacer(Modifier.width(8.dp))
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
                     .clickable { Lang.set(ctx, if (Lang.code == "en") "bn" else "en") }
@@ -609,6 +625,7 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
     val error by ShareState.error.collectAsState()
     val shared by ShareState.shared.collectAsState()
     val received by ShareState.received.collectAsState()
+    val texts by ShareState.receivedTexts.collectAsState()
 
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         startShare(ctx)
@@ -632,8 +649,8 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
             text = {
                 Text(
                     tr(
-                        "$ip wants to send files to this phone.",
-                        "$ip এই ফোনে ফাইল পাঠাতে চায়।"
+                        "$ip wants to send files or text to this phone.",
+                        "$ip এই ফোনে ফাইল বা লেখা পাঠাতে চায়।"
                     )
                 )
             },
@@ -725,12 +742,34 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
                     Text(tr("Choose files for PC", "পিসিকে পাঠানোর ফাইল বাছাই"))
                 }
             }
+            item { TextShareCard() }
             items(shared, key = { it.id }) { f ->
                 FileRow(f.name, f.size, Ic.Send, Blue1) {
                     RoundTinyClose { ShareState.removeShared(f.id) }
                 }
             }
-            item { SectionTitle(tr("Received files (Download/HMShare)", "পাওয়া ফাইল (Download/HMShare)")) }
+            if (texts.isNotEmpty()) {
+                item { SectionTitle(tr("Text from PC", "পিসি থেকে আসা লেখা")) }
+                items(texts.take(10)) { txt ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+                            .padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(txt, Modifier.weight(1f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = {
+                            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                .setPrimaryClip(ClipData.newPlainText("HM Share", txt))
+                            Toast.makeText(ctx, tr("Copied", "কপি হয়েছে"), Toast.LENGTH_SHORT).show()
+                        }) { Text(tr("Copy", "কপি")) }
+                    }
+                }
+            }
+            item {
+                SectionTitle(
+                    tr("Received files (Download/${Prefs.cleanFolder()})", "পাওয়া ফাইল (Download/${Prefs.cleanFolder()})")
+                )
+            }
             if (received.isEmpty()) {
                 item { EmptyState(Ic.Download, tr("Nothing received yet", "এখনো কিছু পাওয়া যায়নি")) }
             }
@@ -838,8 +877,8 @@ private fun FilesScreen(onBack: () -> Unit) {
             item {
                 Text(
                     tr(
-                        "All files are saved in the phone's Download/HMShare folder.",
-                        "সব ফাইল ফোনের Download/HMShare ফোল্ডারে জমা হয়।"
+                        "Received files are saved in the phone's Download/${Prefs.cleanFolder()} folder.",
+                        "পাওয়া ফাইল ফোনের Download/${Prefs.cleanFolder()} ফোল্ডারে জমা হয়।"
                     ),
                     color = muted(), fontSize = 13.sp
                 )
@@ -857,6 +896,154 @@ private fun FilesScreen(onBack: () -> Unit) {
                     if (h.ok) Green else MaterialTheme.colorScheme.error
                 ) { Text(stamp, style = MaterialTheme.typography.bodySmall, color = muted()) }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun TextShareCard() {
+    val ctx = LocalContext.current
+    val shared by ShareState.sharedText.collectAsState()
+    var draft by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SectionTitle(tr("Text / clipboard", "লেখা / ক্লিপবোর্ড"))
+        OutlinedTextField(
+            value = draft, onValueChange = { draft = it },
+            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5,
+            placeholder = { Text(tr("Text to show on the PC", "পিসিতে দেখানোর লেখা")) }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val t = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
+                if (!t.isNullOrEmpty()) draft = t
+            }) { Text(tr("Paste", "পেস্ট")) }
+            Button(onClick = { ShareState.sharedText.value = draft.take(100_000) }, shape = CircleShape) {
+                Text(tr("Share to PC", "পিসিতে শেয়ার"))
+            }
+        }
+        if (shared.isNotEmpty()) {
+            Text(
+                tr("The PC can see this text now (Text tab).", "পিসি এখন এই লেখা দেখতে পাচ্ছে (Text ট্যাব)।"),
+                color = muted(), fontSize = 12.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingGroup(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SectionTitle(title)
+        content()
+    }
+}
+
+@Composable
+private fun ChoiceRow(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (key, label) ->
+            val on = key == selected
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable { onPick(key) }.padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label, fontSize = 13.sp, maxLines = 1,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val ctx = LocalContext.current
+    var folder by remember { mutableStateOf(Prefs.folder) }
+    var port by remember { mutableStateOf(Prefs.port.toString()) }
+    var fixed by remember { mutableStateOf(Prefs.fixedPin) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(tr("Settings", "সেটিংস"), onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            SettingGroup(tr("Theme", "থিম")) {
+                ChoiceRow(
+                    listOf("system" to tr("System", "সিস্টেম"), "light" to tr("Light", "লাইট"), "dark" to tr("Dark", "ডার্ক")),
+                    Prefs.theme
+                ) { Prefs.setTheme(ctx, it) }
+            }
+            SettingGroup(tr("PIN", "পিন")) {
+                ChoiceRow(
+                    listOf(
+                        "random4" to tr("Random 4", "র‍্যান্ডম ৪"),
+                        "random6" to tr("Random 6", "র‍্যান্ডম ৬"),
+                        "fixed" to tr("My own", "নিজের")
+                    ),
+                    Prefs.pinMode
+                ) { Prefs.setPinMode(ctx, it) }
+                if (Prefs.pinMode == "fixed") {
+                    OutlinedTextField(
+                        value = fixed,
+                        onValueChange = { v ->
+                            val d = v.filter { it.isDigit() }.take(8)
+                            fixed = d
+                            if (d.length >= 4) Prefs.setFixedPin(ctx, d)
+                        },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        isError = fixed.length < 4,
+                        label = { Text(tr("4–8 digits", "৪–৮ সংখ্যা")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                    )
+                }
+            }
+            SettingGroup(tr("Auto-stop when idle", "অলস থাকলে অটো-স্টপ")) {
+                ChoiceRow(
+                    listOf("0" to tr("Off", "বন্ধ"), "15" to "15m", "30" to "30m", "60" to "1h", "120" to "2h"),
+                    Prefs.idleMin.toString()
+                ) { Prefs.setIdle(ctx, it.toInt()) }
+            }
+            SettingGroup(tr("Save folder (inside Downloads)", "সেভ ফোল্ডার (Downloads-এর ভেতরে)")) {
+                OutlinedTextField(
+                    value = folder,
+                    onValueChange = { folder = it.take(40); Prefs.setFolder(ctx, folder) },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+            }
+            SettingGroup(tr("Port", "পোর্ট")) {
+                OutlinedTextField(
+                    value = port,
+                    onValueChange = { v ->
+                        val d = v.filter { it.isDigit() }.take(5)
+                        port = d
+                        d.toIntOrNull()?.let { if (it in 1024..65000) Prefs.setPort(ctx, it) }
+                    },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    isError = port.toIntOrNull()?.let { it !in 1024..65000 } ?: true,
+                    label = { Text("1024 – 65000") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+            Text(
+                tr(
+                    "Changes apply the next time you start Receive.",
+                    "পরিবর্তন পরের বার গ্রহণ চালু করলে কার্যকর হবে।"
+                ),
+                color = muted(), fontSize = 13.sp
+            )
         }
     }
 }

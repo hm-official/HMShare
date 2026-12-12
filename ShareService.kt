@@ -11,19 +11,38 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.IOException
 
 class ShareService : Service() {
     private var server: ShareServer? = null
     private var wake: PowerManager.WakeLock? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_ALLOW, ACTION_DENY -> {
+                // Tapped from the "Allow this device?" notification
+                val ip = intent.getStringExtra("ip")
+                if (ip != null) {
+                    if (intent.action == ACTION_ALLOW) ShareState.approve(ip) else ShareState.deny(ip)
+                }
+                if (server == null) stopSelf()
+                return START_NOT_STICKY
+            }
         }
+        Prefs.init(applicationContext)
         startFg()
         if (server == null && !startServer()) {
             stopSelf()
@@ -35,6 +54,9 @@ class ShareService : Service() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "HM Share", NotificationManager.IMPORTANCE_LOW)
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(ASK_CHANNEL, tr("Connection requests", "সংযোগের অনুরোধ"), NotificationManager.IMPORTANCE_HIGH)
         )
         val stop = PendingIntent.getService(
             this, 0, Intent(this, ShareService::class.java).setAction(ACTION_STOP),
@@ -56,19 +78,22 @@ class ShareService : Service() {
             ShareState.error.value = tr("Not connected to Wi-Fi or a hotspot. Connect first and try again.", "Wi-Fi বা হটস্পটে যুক্ত নন। আগে যুক্ত হয়ে আবার চেষ্টা করুন।")
             return false
         }
-        for (port in 8080..8090) {
+        val first = Prefs.port.coerceIn(1024, 65000)
+        for (port in first..(first + 10)) {
             try {
                 val s = ShareServer(applicationContext, port)
                 s.start(120_000, false)
                 server = s
                 ShareState.resetSession()
-                ShareState.pin.value = (1000..9999).random().toString()
+                ShareState.touch()
+                ShareState.pin.value = Prefs.newPin()
                 ShareState.url.value = "http://$ip:$port"
                 ShareState.error.value = ""
                 ShareState.running.value = true
                 wake = (getSystemService(POWER_SERVICE) as PowerManager)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hmshare:server")
                     .apply { acquire(6 * 60 * 60 * 1000L) }
+                watch()
                 return true
             } catch (_: IOException) {
             }
@@ -77,7 +102,60 @@ class ShareService : Service() {
         return false
     }
 
+    /** Shows the allow/deny notification for waiting senders and stops the server when idle. */
+    private fun watch() {
+        scope.launch {
+            ShareState.pending.collect { updateAsk(it) }
+        }
+        scope.launch {
+            while (true) {
+                delay(30_000)
+                val m = Prefs.idleMin
+                val idle = System.currentTimeMillis() - ShareState.lastActivity
+                if (m > 0 && ShareState.pending.value.isEmpty() && idle > m * 60_000L) {
+                    ShareState.error.value = tr(
+                        "Stopped automatically after being idle.",
+                        "কিছুক্ষণ ব্যবহার না হওয়ায় নিজে থেকে বন্ধ হয়েছে।"
+                    )
+                    stopSelf()
+                    break
+                }
+            }
+        }
+    }
+
+    private fun updateAsk(list: List<String>) {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val ip = list.firstOrNull()
+        if (ip == null) {
+            nm.cancel(ASK_ID)
+            return
+        }
+        fun act(action: String, rc: Int) = PendingIntent.getService(
+            this, rc, Intent(this, ShareService::class.java).setAction(action).putExtra("ip", ip),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val open = PendingIntent.getActivity(
+            this, 13, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(this, ASK_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(tr("Allow this device?", "এই ডিভাইসকে অনুমতি দেবেন?"))
+            .setContentText(tr("$ip wants to send files or text", "$ip ফাইল বা লেখা পাঠাতে চায়"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(open)
+            .setTimeoutAfter(45_000)
+            .addAction(0, tr("Allow", "অনুমতি দিন"), act(ACTION_ALLOW, 11))
+            .addAction(0, tr("Deny", "বাতিল"), act(ACTION_DENY, 12))
+            .build()
+        nm.notify(ASK_ID, n)
+    }
+
     override fun onDestroy() {
+        scope.cancel()
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(ASK_ID)
         server?.stop()
         server = null
         wake?.let { if (it.isHeld) it.release() }
@@ -88,6 +166,10 @@ class ShareService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.hm.share.STOP"
+        const val ACTION_ALLOW = "com.hm.share.ALLOW"
+        const val ACTION_DENY = "com.hm.share.DENY"
         private const val CHANNEL = "hmshare"
+        private const val ASK_CHANNEL = "hmshare_ask"
+        private const val ASK_ID = 2
     }
 }

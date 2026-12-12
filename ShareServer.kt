@@ -37,6 +37,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
 
     private fun route(s: IHTTPSession): Response {
         val path = s.uri
+        ShareState.touch()
         if (path == "/" || path == "/index.html") {
             val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
             return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
@@ -60,6 +61,9 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             path == "/api/files" && s.method == Method.GET -> listFiles()
             path == "/api/upload" && s.method == Method.POST -> upload(s, ip)
             path == "/zip" && s.method == Method.GET -> zipAll()
+            path == "/api/text" && s.method == Method.GET ->
+                json(Response.Status.OK, JSONObject().put("text", ShareState.sharedText.value))
+            path == "/api/text" && s.method == Method.POST -> receiveText(s, ip)
             path.startsWith("/dl/") -> download(path.removePrefix("/dl/"))
             else -> text(Response.Status.NOT_FOUND, "not found")
         }
@@ -87,6 +91,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
         while (System.currentTimeMillis() < end) {
             if (ip in ShareState.approved) return true
             if (ip !in ShareState.pending.value) return false // denied
+            ShareState.touch()
             Thread.sleep(300)
         }
         ShareState.pending.update { it - ip }
@@ -103,7 +108,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, mimeOf(name))
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HMShare")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + Prefs.cleanFolder())
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val resolver = ctx.contentResolver
@@ -128,6 +133,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
                     if (n < 0) break
                     out.write(buf, 0, n)
                     written += n
+                    ShareState.touch()
                 }
             }
         } catch (e: Exception) {
@@ -154,10 +160,33 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             ?: return text(Response.Status.NOT_FOUND, "not found")
         ShareState.addHistory(ctx, HistoryItem(f.name, f.size, "out", System.currentTimeMillis(), true))
         val mime = mimeOf(f.name)
-        val res = if (f.size > 0) newFixedLengthResponse(Response.Status.OK, mime, stream, f.size)
-        else newChunkedResponse(Response.Status.OK, mime, stream)
+        val res = if (f.size > 0) newFixedLengthResponse(Response.Status.OK, mime, TouchStream(stream), f.size)
+        else newChunkedResponse(Response.Status.OK, mime, TouchStream(stream))
         res.addHeader("Content-Disposition", "attachment; filename*=UTF-8''" + Uri.encode(f.name))
         return res
+    }
+
+    // Text sent from the PC browser (max 100 KB)
+    private fun receiveText(s: IHTTPSession, ip: String): Response {
+        val len = s.headers["content-length"]?.toIntOrNull()
+            ?: return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "length"))
+        if (len <= 0 || len > 100_000) return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "size"))
+        if (!awaitApproval(ip)) return json(Response.Status.FORBIDDEN, JSONObject().put("error", "denied"))
+        val buf = ByteArray(len)
+        var off = 0
+        val input = s.inputStream
+        while (off < len) {
+            val n = input.read(buf, off, len - off)
+            if (n < 0) break
+            off += n
+        }
+        if (off < len) return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "incomplete"))
+        val txt = String(buf, Charsets.UTF_8)
+        ShareState.receivedTexts.update { listOf(txt) + it }
+        ShareState.addHistory(
+            ctx, HistoryItem("📝 " + txt.replace('\n', ' ').take(40), len.toLong(), "in", System.currentTimeMillis(), true)
+        )
+        return json(Response.Status.OK, JSONObject().put("ok", true))
     }
 
     // All shared files as one ZIP, streamed (no temp file); stored without compression for speed
@@ -190,7 +219,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
                 try { pout.close() } catch (_: Exception) {}
             }
         }.start()
-        val res = newChunkedResponse(Response.Status.OK, "application/zip", pin)
+        val res = newChunkedResponse(Response.Status.OK, "application/zip", TouchStream(pin))
         res.addHeader("Content-Disposition", "attachment; filename=\"HMShare.zip\"")
         return res
     }

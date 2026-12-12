@@ -36,6 +36,8 @@ progress{width:110px;height:8px;border-radius:4px;overflow:hidden;accent-color:v
 .btn{display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:#fff;border:0;border-radius:999px;padding:10px 18px;text-decoration:none;cursor:pointer;font-size:14px;font-weight:600}
 .btn svg{width:18px;height:18px}
 .btn.light{background:var(--soft);color:var(--primary)}
+textarea{width:100%;min-height:110px;padding:12px;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:14px;resize:vertical;font-family:inherit}
+.tbox{white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;min-height:60px;margin-bottom:12px}
 input{padding:12px 14px;font-size:22px;letter-spacing:8px;text-align:center;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:14px;width:160px}
 .empty{text-align:center;color:var(--muted);padding:34px 10px}
 .empty svg{width:44px;height:44px;display:block;margin:0 auto 10px}
@@ -52,13 +54,14 @@ input{padding:12px 14px;font-size:22px;letter-spacing:8px;text-align:center;bord
 <nav id="nav" hidden>
 <button class="tab active" data-t="up"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12"/></svg><span data-i="send"></span></button>
 <button class="tab" data-t="down"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3"/></svg><span data-i="get"></span></button>
+<button class="tab" data-t="txt"><svg viewBox="0 0 24 24"><path d="M4 6h16 M4 12h16 M4 18h10"/></svg><span data-i="txt"></span></button>
 </nav>
 </div></header>
 
 <main>
 <section id="login" class="box" hidden style="text-align:center">
 <p data-i="pinq"></p>
-<input id="pin" inputmode="numeric" maxlength="4" autocomplete="off">
+<input id="pin" inputmode="numeric" maxlength="8" autocomplete="off">
 <p><button class="btn" id="go"><svg viewBox="0 0 24 24"><path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4"/></svg><span data-i="enter"></span></button></p>
 <p id="err" style="color:var(--err)"></p>
 </section>
@@ -67,6 +70,14 @@ input{padding:12px 14px;font-size:22px;letter-spacing:8px;text-align:center;bord
 <div id="drop"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12"/></svg><span data-i="drop"></span></div>
 <input type="file" id="pick" multiple hidden>
 <div id="ulist"></div>
+</section>
+
+<section id="txt" class="box" hidden>
+<textarea id="ti" data-p="tph"></textarea>
+<p style="margin:10px 0 4px"><button class="btn" id="ts"><span data-i="tsend"></span></button> <small id="tstat" style="color:var(--muted)"></small></p>
+<h3 style="margin:22px 0 10px;font-size:15px;color:var(--muted)" data-i="tfrom"></h3>
+<div class="tbox" id="tout"></div>
+<button class="btn light" id="tc"><span data-i="tcopy"></span></button>
 </section>
 
 <section id="down" class="box" hidden>
@@ -85,8 +96,8 @@ const SV={
  phone:'<svg viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 18h.01"/></svg>'
 };
 const I={
- en:{send:'Send to phone',get:'Get from phone',pinq:'Enter the 4-digit PIN shown in the phone app:',enter:'Enter',wrong:'Wrong PIN',drop:'Drag files here or click to choose',refresh:'Refresh',none:'No files have been shared from the phone yet.',dl:'Download',done:'Done',fail:'Failed',wait:'Waiting for approval on the phone...',denied:'Denied on the phone',locked:'Too many wrong PINs. Wait 1 minute.',zip:'Download all (ZIP)'},
- bn:{send:'ফোনে পাঠান',get:'ফোন থেকে নিন',pinq:'ফোনের অ্যাপে দেখানো ৪ সংখ্যার পিন দিন:',enter:'প্রবেশ',wrong:'ভুল পিন',drop:'ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন',refresh:'রিফ্রেশ',none:'ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।',dl:'ডাউনলোড',done:'সম্পন্ন',fail:'ব্যর্থ',wait:'ফোনে অনুমতির অপেক্ষায়...',denied:'ফোনে বাতিল করা হয়েছে',locked:'অনেকবার ভুল পিন। ১ মিনিট অপেক্ষা করুন।',zip:'সব ডাউনলোড (ZIP)'}
+ en:{send:'Send to phone',get:'Get from phone',pinq:'Enter the PIN shown in the phone app:',enter:'Enter',wrong:'Wrong PIN',drop:'Drag files here or click to choose',refresh:'Refresh',none:'No files have been shared from the phone yet.',dl:'Download',done:'Done',fail:'Failed',wait:'Waiting for approval on the phone...',denied:'Denied on the phone',locked:'Too many wrong PINs. Wait 1 minute.',zip:'Download all (ZIP)',txt:'Text',tsend:'Send to phone',tph:'Type or paste text here...',tfrom:'Text from phone',tcopy:'Copy',tcopied:'Copied',tempty:'No text shared from the phone yet.',tsent:'Sent'},
+ bn:{send:'ফোনে পাঠান',get:'ফোন থেকে নিন',pinq:'ফোনের অ্যাপে দেখানো পিন দিন:',enter:'প্রবেশ',wrong:'ভুল পিন',drop:'ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন',refresh:'রিফ্রেশ',none:'ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।',dl:'ডাউনলোড',done:'সম্পন্ন',fail:'ব্যর্থ',wait:'ফোনে অনুমতির অপেক্ষায়...',denied:'ফোনে বাতিল করা হয়েছে',locked:'অনেকবার ভুল পিন। ১ মিনিট অপেক্ষা করুন।',zip:'সব ডাউনলোড (ZIP)',txt:'লেখা',tsend:'ফোনে পাঠান',tph:'এখানে লিখুন বা পেস্ট করুন...',tfrom:'ফোন থেকে আসা লেখা',tcopy:'কপি',tcopied:'কপি হয়েছে',tempty:'ফোন থেকে এখনো কোনো লেখা শেয়ার করা হয়নি।',tsent:'পাঠানো হয়েছে'}
 };
 const qs=new URLSearchParams(location.search);
 let lang=qs.get('lang');
@@ -103,6 +114,8 @@ const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1
 function applyLang(){
   document.documentElement.lang=lang;
   document.querySelectorAll('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));
+  document.querySelectorAll('[data-p]').forEach(e=>e.placeholder=t(e.dataset.p));
+  if(authed)showPhoneText();
   $('#lgt').textContent=lang==='en'?'বাংলা':'English';
 }
 $('#lg').onclick=()=>{
@@ -113,7 +126,8 @@ $('#lg').onclick=()=>{
 };
 
 function show(v){
-  ['up','down'].forEach(id=>$('#'+id).hidden=(id!==v));
+  ['up','down','txt'].forEach(id=>$('#'+id).hidden=(id!==v));
+  if(v==='txt')loadText();
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===v));
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.t));
@@ -131,7 +145,7 @@ function mkRow(iconSvg,cls,name,size){
 async function loadFiles(){
   const r=await fetch('/api/files',{headers:{'X-Pin':pin}});
   locked=(r.status===429);
-  if(r.status===401||locked){authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#login').hidden=false;return false;}
+  if(r.status===401||locked){authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#txt').hidden=true;$('#login').hidden=false;return false;}
   const d=await r.json();
   if(!authed){authed=true;try{sessionStorage.setItem('pin',pin)}catch(e){}$('#login').hidden=true;$('#nav').hidden=false;show('up');}
   const box=$('#dlist');box.textContent='';
@@ -156,7 +170,40 @@ async function loadFiles(){
 
 $('#go').onclick=async()=>{pin=$('#pin').value.trim();const ok=await loadFiles();$('#err').textContent=ok?'':(locked?t('locked'):t('wrong'));};
 $('#refresh').onclick=loadFiles;
-setInterval(()=>{if(authed&&!$('#down').hidden)loadFiles();},3000);
+setInterval(()=>{if(authed&&!$('#down').hidden)loadFiles();if(authed&&!$('#txt').hidden)loadText();},3000);
+
+let phoneText='';
+function showPhoneText(){$('#tout').textContent=phoneText||t('tempty');}
+async function loadText(){
+  try{
+    const r=await fetch('/api/text',{headers:{'X-Pin':pin}});
+    if(!r.ok)return;
+    const d=await r.json();
+    phoneText=d.text||'';showPhoneText();
+  }catch(e){}
+}
+function copyText(txt){
+  if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(txt);
+  const a=document.createElement('textarea');a.value=txt;a.style.cssText='position:fixed;opacity:0;min-height:0';
+  document.body.appendChild(a);a.select();
+  try{document.execCommand('copy')}catch(e){}
+  a.remove();return Promise.resolve();
+}
+$('#tc').onclick=async()=>{
+  if(!phoneText)return;
+  await copyText(phoneText);
+  const b=$('#tc span');b.textContent=t('tcopied');setTimeout(()=>b.textContent=t('tcopy'),1500);
+};
+$('#ts').onclick=async()=>{
+  const v=$('#ti').value,st=$('#tstat');
+  if(!v.trim())return;
+  st.textContent=t('wait');
+  try{
+    const r=await fetch('/api/text',{method:'POST',headers:{'X-Pin':pin,'Content-Type':'text/plain; charset=utf-8'},body:v});
+    if(r.status===200){st.textContent=t('tsent');$('#ti').value='';}
+    else st.textContent=r.status===403?t('denied'):r.status===429?t('locked'):t('fail');
+  }catch(e){st.textContent=t('fail');}
+};
 
 function sendOne(file,row){
   return new Promise(res=>{

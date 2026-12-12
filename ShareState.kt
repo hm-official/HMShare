@@ -17,6 +17,11 @@ data class SharedFile(val id: String, val name: String, val uri: Uri, val size: 
 data class ReceivedFile(val name: String, val size: Long)
 data class Transfer(val id: String, val name: String, val size: Long, val sent: Long, val status: String)
 
+class TouchStream(inner: java.io.InputStream) : java.io.FilterInputStream(inner) {
+    override fun read(): Int { ShareState.touch(); return super.read() }
+    override fun read(b: ByteArray, off: Int, len: Int): Int { ShareState.touch(); return super.read(b, off, len) }
+}
+
 data class HistoryItem(val name: String, val size: Long, val dir: String, val time: Long, val ok: Boolean)
 
 object ShareState {
@@ -28,13 +33,21 @@ object ShareState {
     val received = MutableStateFlow<List<ReceivedFile>>(emptyList())
     val transfers = MutableStateFlow<List<Transfer>>(emptyList())
 
+    // --- Idle tracking (for auto-stop) ---
+    @Volatile var lastActivity: Long = System.currentTimeMillis()
+    fun touch() { lastActivity = System.currentTimeMillis() }
+
+    // --- Text / clipboard sharing ---
+    val sharedText = MutableStateFlow("")                       // phone -> PC
+    val receivedTexts = MutableStateFlow<List<String>>(emptyList()) // PC -> phone
+
     // --- Approval of incoming senders (by IP) ---
     val approved: MutableSet<String> = ConcurrentHashMap.newKeySet()
     val deniedUntil = ConcurrentHashMap<String, Long>()
     val pending = MutableStateFlow<List<String>>(emptyList())
 
     fun resetSession() {
-        approved.clear(); deniedUntil.clear(); pending.value = emptyList()
+        approved.clear(); deniedUntil.clear(); pending.value = emptyList(); sharedText.value = ""
     }
 
     fun approve(ip: String) {
