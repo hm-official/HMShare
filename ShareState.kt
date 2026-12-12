@@ -12,6 +12,7 @@ import java.util.UUID
 
 data class SharedFile(val id: String, val name: String, val uri: Uri, val size: Long)
 data class ReceivedFile(val name: String, val size: Long)
+data class Transfer(val id: String, val name: String, val size: Long, val sent: Long, val status: String)
 
 object ShareState {
     val running = MutableStateFlow(false)
@@ -20,21 +21,24 @@ object ShareState {
     val error = MutableStateFlow("")
     val shared = MutableStateFlow<List<SharedFile>>(emptyList())
     val received = MutableStateFlow<List<ReceivedFile>>(emptyList())
+    val transfers = MutableStateFlow<List<Transfer>>(emptyList())
+
+    fun resolve(ctx: Context, uris: List<Uri>): List<SharedFile> = uris.mapNotNull { u ->
+        try {
+            ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+        }
+        ctx.contentResolver.query(
+            u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
+        )?.use { c ->
+            if (c.moveToFirst())
+                SharedFile("d" + UUID.randomUUID().toString().take(8), c.getString(0) ?: "file", u, c.getLong(1))
+            else null
+        }
+    }
 
     fun addShared(ctx: Context, uris: List<Uri>) {
-        val added = uris.mapNotNull { u ->
-            try {
-                ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {
-            }
-            ctx.contentResolver.query(
-                u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
-            )?.use { c ->
-                if (c.moveToFirst())
-                    SharedFile(UUID.randomUUID().toString().take(8), c.getString(0) ?: "file", u, c.getLong(1))
-                else null
-            }
-        }
+        val added = resolve(ctx, uris)
         shared.update { it + added }
     }
 
