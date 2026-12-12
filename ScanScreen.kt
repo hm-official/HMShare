@@ -80,7 +80,7 @@ fun ScanScreen(onResult: (String) -> Unit, onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (granted) {
                 val executor = remember { Executors.newSingleThreadExecutor() }
-                val view = remember { PreviewView(activity) }
+                val view = remember { PreviewView(activity).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
                 AndroidView({ view }, Modifier.fillMaxSize())
                 DisposableEffect(Unit) {
                     val future = ProcessCameraProvider.getInstance(activity)
@@ -124,6 +124,13 @@ fun ScanScreen(onResult: (String) -> Unit, onClose: () -> Unit) {
                     msg.ifEmpty { tr("Place the QR code inside the frame", "QR কোডটি ফ্রেমের ভেতরে রাখুন") },
                     color = Color.White
                 )
+                if (!granted) Button(onClick = {
+                    activity.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            .setData(android.net.Uri.fromParts("package", activity.packageName, null))
+                    )
+                    onClose()
+                }) { Text(tr("Allow camera in settings", "সেটিংস থেকে ক্যামেরার অনুমতি দিন")) }
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     Button(onClick = { gallery.launch("image/*") }) { Text(tr("Gallery", "গ্যালারি")) }
                     Button(onClick = { torch = !torch; camera?.cameraControl?.enableTorch(torch) }) {

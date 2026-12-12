@@ -83,6 +83,8 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             path == "/api/upload" && s.method == Method.POST -> upload(s, ip)
             path == "/zip" && s.method == Method.GET -> zipAll()
             path == "/api/offset" && s.method == Method.GET -> offset(s)
+            path == "/api/chunks" && s.method == Method.GET -> chunks(s)
+            path == "/api/chunk" && s.method == Method.POST -> chunk(s, ip)
             path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/"))
             path == "/api/text" && s.method == Method.GET ->
                 json(Response.Status.OK, JSONObject().put("text", ShareState.sharedText.value))
@@ -163,7 +165,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
                         val n = ins.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
-                        ShareState.touch()
+                        ShareState.moved()
                     }
                 }
             }
@@ -180,6 +182,59 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
         } catch (_: Exception) { null } ?: name
         part.delete()
         return savedName to target.toString()
+    }
+
+    // Parallel upload: the file arrives as fixed-size pieces, in any order
+    private val pieces = ConcurrentHashMap<String, MutableSet<Long>>()
+    private val finished: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun chunks(s: IHTTPSession): Response {
+        val id = safeId(s.parameters["id"]?.firstOrNull())
+        val set = pieces[id]
+        val done = JSONArray()
+        if (set != null) synchronized(set) { set.forEach { done.put(it) } }
+        return json(Response.Status.OK, JSONObject().put("done", done).put("complete", id in finished))
+    }
+
+    private fun chunk(s: IHTTPSession, ip: String): Response {
+        fun bad() = json(Response.Status.BAD_REQUEST, JSONObject().put("error", "chunk"))
+        val len = s.headers["content-length"]?.toLongOrNull() ?: return bad()
+        val total = s.headers["x-total"]?.toLongOrNull() ?: return bad()
+        val offset = s.headers["x-offset"]?.toLongOrNull() ?: return bad()
+        val size = s.headers["x-chunk"]?.toLongOrNull() ?: return bad()
+        if (size <= 0 || offset < 0 || offset % size != 0L || len != minOf(size, total - offset) || len <= 0) return bad()
+        if (!awaitApproval(ip)) return json(Response.Status.FORBIDDEN, JSONObject().put("error", "denied"))
+        val id = safeId(s.headers["x-upload-id"])
+        val part = File(partsDir(), "$id.multi")
+        java.io.RandomAccessFile(part, "rw").use { out ->
+            out.seek(offset)
+            val buf = ByteArray(64 * 1024)
+            var written = 0L
+            while (written < len) {
+                val n = s.inputStream.read(buf, 0, minOf(buf.size.toLong(), len - written).toInt())
+                if (n < 0) break
+                out.write(buf, 0, n)
+                written += n
+                ShareState.moved()
+            }
+            if (written < len) return bad()
+        }
+        val set = pieces.getOrPut(id) { mutableSetOf() }
+        synchronized(set) {
+            set.add(offset)
+            if (set.size.toLong() == (total + size - 1) / size && id !in finished) {
+                val name = Uri.decode(s.headers["x-file-name"] ?: "file")
+                    .substringAfterLast('/').substringAfterLast('\\').ifBlank { "file" }
+                val rel = safeRel(s.headers["x-rel-path"])
+                val saved = saveToDownloads(name, rel, part)
+                    ?: return json(Response.Status.INTERNAL_ERROR, JSONObject().put("error", "storage"))
+                finished.add(id)
+                val label = (if (rel.isEmpty()) "" else "$rel/") + saved.first
+                ShareState.received.update { listOf(ReceivedFile(label, total)) + it }
+                ShareState.addHistory(ctx, HistoryItem(label, total, "in", System.currentTimeMillis(), true, saved.second))
+            }
+        }
+        return json(Response.Status.OK, JSONObject().put("ok", true))
     }
 
     // Resumable upload: the body holds the bytes from X-Offset to the end (X-Total = full size)
@@ -211,7 +266,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
                 if (n < 0) break
                 out.write(buf, 0, n)
                 written += n
-                ShareState.touch()
+                ShareState.moved()
             }
         }
         // Connection dropped: keep the partial file so the sender can resume

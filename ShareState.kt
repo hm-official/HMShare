@@ -18,8 +18,8 @@ data class ReceivedFile(val name: String, val size: Long)
 data class Transfer(val id: String, val name: String, val size: Long, val sent: Long, val status: String)
 
 class TouchStream(inner: java.io.InputStream) : java.io.FilterInputStream(inner) {
-    override fun read(): Int { ShareState.touch(); return super.read() }
-    override fun read(b: ByteArray, off: Int, len: Int): Int { ShareState.touch(); return super.read(b, off, len) }
+    override fun read(): Int { ShareState.moved(); return super.read() }
+    override fun read(b: ByteArray, off: Int, len: Int): Int { ShareState.moved(); return super.read(b, off, len) }
 }
 
 data class HistoryItem(val name: String, val size: Long, val dir: String, val time: Long, val ok: Boolean, val uri: String = "")
@@ -37,6 +37,13 @@ object ShareState {
     @Volatile var lastActivity: Long = System.currentTimeMillis()
     fun touch() { lastActivity = System.currentTimeMillis() }
 
+    // --- Run only while sharing ---
+    @Volatile var lastData = 0L          // last time file bytes moved
+    @Volatile var visible = false        // app is on screen
+    @Volatile var picking = false        // system file picker is open
+    fun moved() { lastData = System.currentTimeMillis(); touch() }
+    fun busy() = pending.value.isNotEmpty() || System.currentTimeMillis() - lastData < 8_000
+
     // --- Text / clipboard sharing ---
     val sharedText = MutableStateFlow("")                       // phone -> PC
     val receivedTexts = MutableStateFlow<List<String>>(emptyList()) // PC -> phone
@@ -52,6 +59,7 @@ object ShareState {
 
     fun approve(ip: String) {
         approved.add(ip)
+        moved()
         pending.update { it - ip }
     }
 

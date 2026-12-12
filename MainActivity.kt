@@ -192,6 +192,17 @@ private fun screenDepth(s: String) = when (s) {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        ShareState.visible = true
+        ShareState.picking = false
+    }
+
+    override fun onStop() {
+        ShareState.visible = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(Color.Transparent.toArgb(), Color.Transparent.toArgb()))
@@ -376,6 +387,13 @@ private fun Root() {
     var screen by remember { mutableStateOf("home") }
     var pickMode by remember { mutableStateOf("send") }
     fun go(t: String) { if (t == "pick") pickMode = "send"; screen = t }
+    val context = LocalContext.current
+    LaunchedEffect(screen) {
+        val forPc = screen == "pick" && pickMode == "pc"
+        if (screen != "receive" && !forPc && !ShareState.busy()) {
+            context.stopService(Intent(context, ShareService::class.java))
+        }
+    }
     Column(Modifier.fillMaxSize()) {
     AnimatedContent(
         modifier = Modifier.weight(1f).let { if (screen != "transfer") it.consumeWindowInsets(WindowInsets.navigationBars) else it },
@@ -651,7 +669,7 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
                 LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         Column(
-                            Modifier.fillMaxWidth().clickable { docLauncher.launch(arrayOf("*/*")) }.drawBehind {
+                            Modifier.fillMaxWidth().clickable { ShareState.picking = true; docLauncher.launch(arrayOf("*/*")) }.drawBehind {
                                 drawRoundRect(line, cornerRadius = CornerRadius(18.dp.toPx()),
                                     style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
                             }.padding(28.dp),
@@ -662,7 +680,7 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
                             Text(tr("Supports multiple files", "একাধিক ফাইল বাছা যায়"), fontSize = 12.sp, color = muted())
                         }
                     }
-                    item { TextButton(onClick = { treeLauncher.launch(null) }) { Text(tr("Choose a whole folder", "পুরো ফোল্ডার বাছাই করুন")) } }
+                    item { TextButton(onClick = { ShareState.picking = true; treeLauncher.launch(null) }) { Text(tr("Choose a whole folder", "পুরো ফোল্ডার বাছাই করুন")) } }
                     items(selected.values.toList(), key = { it.id }) { f ->
                         FileRow(f.name, f.size) { RoundTinyClose { selected.remove(f.id) } }
                     }

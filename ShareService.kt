@@ -86,6 +86,7 @@ class ShareService : Service() {
                 server = s
                 ShareState.resetSession()
                 ShareState.touch()
+                ShareState.lastData = 0L
                 ShareState.pin.value = Prefs.newPin()
                 ShareState.url.value = "http://$ip:$port"
                 ShareState.error.value = ""
@@ -106,6 +107,18 @@ class ShareService : Service() {
     private fun watch() {
         scope.launch {
             ShareState.pending.collect { updateAsk(it) }
+        }
+        // stop as soon as a transfer is over, or when the app is closed and nothing is moving
+        scope.launch {
+            while (true) {
+                delay(1_000)
+                val away = !ShareState.visible && !ShareState.picking
+                if (!ShareState.busy() && (ShareState.lastData > 0L || away)) {
+                    ShareState.error.value = tr("Sharing stopped.", "শেয়ারিং বন্ধ হয়েছে।")
+                    stopSelf()
+                    break
+                }
+            }
         }
         scope.launch {
             while (true) {
@@ -151,6 +164,11 @@ class ShareService : Service() {
             .addAction(0, tr("Deny", "বাতিল"), act(ACTION_DENY, 12))
             .build()
         nm.notify(ASK_ID, n)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

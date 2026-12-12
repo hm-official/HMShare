@@ -10,6 +10,12 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 object Sender {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -27,7 +33,7 @@ object Sender {
             for (f in files) {
                 change(f.id) { it.copy(status = "sending") }
                 val ok = try {
-                    upload(app, base, pin, f)
+                    parallel(app, base, pin, f) ?: upload(app, base, pin, f)
                 } catch (e: Exception) {
                     false
                 }
@@ -38,6 +44,77 @@ object Sender {
                 )
             }
         }
+    }
+
+    private const val PIECE = 4L * 1024 * 1024
+    private const val THREADS = 4
+
+    /** IDM-style upload. Returns null when this file or receiver can't do it (caller sends it in one stream). */
+    private fun parallel(ctx: Context, base: String, pin: String, f: SharedFile): Boolean? {
+        if (f.size <= PIECE * 2) return null
+        val pfd = try { ctx.contentResolver.openFileDescriptor(f.uri, "r") } catch (_: Exception) { null } ?: return null
+        pfd.use {
+            val channel = FileInputStream(pfd.fileDescriptor).channel
+            try { channel.read(ByteBuffer.allocate(1), f.size - 1) } catch (_: Exception) { return null }
+            val id = "m" + UUID.randomUUID().toString().replace("-", "")
+            for (round in 0 until 6) {
+                val state = try {
+                    val c = URL("$base/api/chunks?id=$id").openConnection() as HttpURLConnection
+                    c.connectTimeout = 8000
+                    c.readTimeout = 15000
+                    c.setRequestProperty("X-Pin", pin)
+                    when (c.responseCode) {
+                        200 -> JSONObject(c.inputStream.bufferedReader().use { r -> r.readText() })
+                        404 -> return null
+                        401, 403, 429 -> return false
+                        else -> null
+                    }
+                } catch (_: Exception) { null }
+                if (state == null) { Thread.sleep(1500); continue }
+                if (state.optBoolean("complete")) return true
+                val array = state.getJSONArray("done")
+                val done = (0 until array.length()).map { i -> array.getLong(i) }.toSet()
+                val todo = (0L until f.size step PIECE).filter { o -> o !in done }
+                val sent = AtomicLong(done.sumOf { o -> minOf(PIECE, f.size - o) })
+                val pool = Executors.newFixedThreadPool(THREADS)
+                val results = pool.invokeAll(todo.map { off ->
+                    Callable {
+                        try {
+                            val len = minOf(PIECE, f.size - off).toInt()
+                            val data = ByteBuffer.allocate(len)
+                            while (data.hasRemaining()) {
+                                if (channel.read(data, off + data.position()) < 0) break
+                            }
+                            val c = URL("$base/api/chunk").openConnection() as HttpURLConnection
+                            c.requestMethod = "POST"
+                            c.doOutput = true
+                            c.connectTimeout = 8000
+                            c.readTimeout = 180000
+                            mapOf(
+                                "X-Pin" to pin, "X-File-Name" to Uri.encode(f.name), "X-Rel-Path" to Uri.encode(f.rel),
+                                "X-Upload-Id" to id, "X-Offset" to "$off", "X-Total" to "${f.size}", "X-Chunk" to "$PIECE"
+                            ).forEach { (k, v) -> c.setRequestProperty(k, v) }
+                            c.setFixedLengthStreamingMode(len)
+                            c.outputStream.use { out -> out.write(data.array(), 0, len) }
+                            val code = c.responseCode
+                            if (code == 200) {
+                                val now = sent.addAndGet(len.toLong())
+                                change(f.id) { t -> t.copy(sent = maxOf(t.sent, now)) }
+                            }
+                            code
+                        } catch (_: Exception) {
+                            -1
+                        }
+                    }
+                }).map { r -> r.get() }
+                pool.shutdown()
+                if (results.all { code -> code == 200 }) return true
+                if (results.any { code -> code == 401 || code == 403 }) return false
+                Thread.sleep(1500)
+            }
+            return false
+        }
+        return false
     }
 
     /** Resumable upload: asks the receiver how many bytes it already has, then sends only the rest. */
