@@ -10,8 +10,22 @@ import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
+
+    private val TOO_MANY = object : Response.IStatus {
+        override fun getRequestStatus() = 429
+        override fun getDescription() = "429 Too Many Requests"
+    }
+
+    // wrong-PIN protection: 5 failures -> 60 second lock per client IP
+    private val fails = ConcurrentHashMap<String, IntArray>()
+    private val lockUntil = ConcurrentHashMap<String, Long>()
 
     override fun serve(session: IHTTPSession): Response {
         return try {
@@ -27,13 +41,25 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             val html = ctx.assets.open("index.html").bufferedReader().use { it.readText() }
             return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
         }
+        val ip = s.remoteIpAddress ?: "?"
+        if ((lockUntil[ip] ?: 0L) > System.currentTimeMillis()) {
+            return json(TOO_MANY, JSONObject().put("error", "locked"))
+        }
         val pin = s.headers["x-pin"] ?: s.parameters["pin"]?.firstOrNull()
         if (pin != ShareState.pin.value) {
+            val c = fails.getOrPut(ip) { IntArray(1) }
+            c[0]++
+            if (c[0] >= 5) {
+                lockUntil[ip] = System.currentTimeMillis() + 60_000
+                c[0] = 0
+            }
             return json(Response.Status.UNAUTHORIZED, JSONObject().put("error", "pin"))
         }
+        fails.remove(ip)
         return when {
             path == "/api/files" && s.method == Method.GET -> listFiles()
-            path == "/api/upload" && s.method == Method.POST -> upload(s)
+            path == "/api/upload" && s.method == Method.POST -> upload(s, ip)
+            path == "/zip" && s.method == Method.GET -> zipAll()
             path.startsWith("/dl/") -> download(path.removePrefix("/dl/"))
             else -> text(Response.Status.NOT_FOUND, "not found")
         }
@@ -52,7 +78,23 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             ?: "application/octet-stream"
 
-    private fun upload(s: IHTTPSession): Response {
+    // Ask the phone owner to allow this sender (once per IP per session)
+    private fun awaitApproval(ip: String): Boolean {
+        if (ip in ShareState.approved) return true
+        if ((ShareState.deniedUntil[ip] ?: 0L) > System.currentTimeMillis()) return false
+        ShareState.pending.update { if (ip in it) it else it + ip }
+        val end = System.currentTimeMillis() + 45_000
+        while (System.currentTimeMillis() < end) {
+            if (ip in ShareState.approved) return true
+            if (ip !in ShareState.pending.value) return false // denied
+            Thread.sleep(300)
+        }
+        ShareState.pending.update { it - ip }
+        return false
+    }
+
+    private fun upload(s: IHTTPSession, ip: String): Response {
+        if (!awaitApproval(ip)) return json(Response.Status.FORBIDDEN, JSONObject().put("error", "denied"))
         val name = Uri.decode(s.headers["x-file-name"] ?: "file")
             .substringAfterLast('/').substringAfterLast('\\').ifBlank { "file" }
         val len = s.headers["content-length"]?.toLongOrNull()
@@ -67,6 +109,13 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
         val resolver = ctx.contentResolver
         val target = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: return json(Response.Status.INTERNAL_ERROR, JSONObject().put("error", "storage"))
+
+        // MediaStore may rename duplicates ("name (1).jpg"): use the real saved name
+        val savedName = try {
+            resolver.query(target, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (_: Exception) { null } ?: name
 
         var written = 0L
         try {
@@ -83,15 +132,18 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             }
         } catch (e: Exception) {
             resolver.delete(target, null, null)
+            ShareState.addHistory(ctx, HistoryItem(savedName, written, "in", System.currentTimeMillis(), false))
             throw e
         }
         if (written < len) {
             resolver.delete(target, null, null)
+            ShareState.addHistory(ctx, HistoryItem(savedName, written, "in", System.currentTimeMillis(), false))
             return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "incomplete"))
         }
         val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
         resolver.update(target, done, null, null)
-        ShareState.received.update { listOf(ReceivedFile(name, written)) + it }
+        ShareState.received.update { listOf(ReceivedFile(savedName, written)) + it }
+        ShareState.addHistory(ctx, HistoryItem(savedName, written, "in", System.currentTimeMillis(), true))
         return json(Response.Status.OK, JSONObject().put("ok", true))
     }
 
@@ -100,6 +152,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             ?: return text(Response.Status.NOT_FOUND, "not found")
         val stream = ctx.contentResolver.openInputStream(f.uri)
             ?: return text(Response.Status.NOT_FOUND, "not found")
+        ShareState.addHistory(ctx, HistoryItem(f.name, f.size, "out", System.currentTimeMillis(), true))
         val mime = mimeOf(f.name)
         val res = if (f.size > 0) newFixedLengthResponse(Response.Status.OK, mime, stream, f.size)
         else newChunkedResponse(Response.Status.OK, mime, stream)
@@ -107,9 +160,44 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
         return res
     }
 
+    // All shared files as one ZIP, streamed (no temp file); stored without compression for speed
+    private fun zipAll(): Response {
+        val files = ShareState.shared.value
+        if (files.isEmpty()) return text(Response.Status.NOT_FOUND, "not found")
+        val pin = PipedInputStream(256 * 1024)
+        val pout = PipedOutputStream(pin)
+        Thread {
+            try {
+                ZipOutputStream(pout).use { z ->
+                    z.setLevel(0)
+                    val used = HashSet<String>()
+                    for (f in files) {
+                        var n = f.name
+                        var i = 1
+                        while (!used.add(n)) {
+                            val dot = f.name.lastIndexOf('.')
+                            n = if (dot > 0) f.name.substring(0, dot) + " (" + i + ")" + f.name.substring(dot)
+                            else f.name + " (" + i + ")"
+                            i++
+                        }
+                        z.putNextEntry(ZipEntry(n))
+                        ctx.contentResolver.openInputStream(f.uri)?.use { it.copyTo(z) }
+                        z.closeEntry()
+                    }
+                }
+                ShareState.addHistory(ctx, HistoryItem("HMShare.zip (" + files.size + ")", files.sumOf { it.size }, "out", System.currentTimeMillis(), true))
+            } catch (_: Exception) {
+                try { pout.close() } catch (_: Exception) {}
+            }
+        }.start()
+        val res = newChunkedResponse(Response.Status.OK, "application/zip", pin)
+        res.addHeader("Content-Disposition", "attachment; filename=\"HMShare.zip\"")
+        return res
+    }
+
     private fun text(status: Response.Status, msg: String): Response =
         newFixedLengthResponse(status, "text/plain; charset=utf-8", msg)
 
-    private fun json(status: Response.Status, obj: JSONObject): Response =
+    private fun json(status: Response.IStatus, obj: JSONObject): Response =
         newFixedLengthResponse(status, "application/json; charset=utf-8", obj.toString())
 }

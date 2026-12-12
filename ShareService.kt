@@ -61,6 +61,7 @@ class ShareService : Service() {
                 val s = ShareServer(applicationContext, port)
                 s.start(120_000, false)
                 server = s
+                ShareState.resetSession()
                 ShareState.pin.value = (1000..9999).random().toString()
                 ShareState.url.value = "http://$ip:$port"
                 ShareState.error.value = ""
@@ -81,6 +82,7 @@ class ShareService : Service() {
         server = null
         wake?.let { if (it.isHeld) it.release() }
         ShareState.running.value = false
+        ShareState.resetSession()
         super.onDestroy()
     }
 

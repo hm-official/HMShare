@@ -48,7 +48,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()))
         Lang.init(this)
+        ShareState.loadHistory(this)
         setContent { AppTheme { Root() } }
     }
 }
@@ -375,7 +378,7 @@ private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionCard(Ic.Send, tr("Send", "পাঠান"), Blue1, Modifier.weight(1f), onSend)
                 ActionCard(Ic.Download, tr("Receive", "গ্রহণ"), Green, Modifier.weight(1f), onReceive)
-                ActionCard(Ic.Folder, tr("Files", "ফাইল"), Orange, Modifier.weight(1f), onFiles)
+                ActionCard(Ic.Folder, tr("History", "হিস্ট্রি"), Orange, Modifier.weight(1f), onFiles)
             }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface)
@@ -621,6 +624,24 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
     BackHandler { stopAndBack() }
     LaunchedEffect(Unit) { if (!ShareState.running.value) begin() }
 
+    val pending by ShareState.pending.collectAsState()
+    pending.firstOrNull()?.let { ip ->
+        AlertDialog(
+            onDismissRequest = { ShareState.deny(ip) },
+            title = { Text(tr("Allow this device?", "এই ডিভাইসকে অনুমতি দেবেন?")) },
+            text = {
+                Text(
+                    tr(
+                        "$ip wants to send files to this phone.",
+                        "$ip এই ফোনে ফাইল পাঠাতে চায়।"
+                    )
+                )
+            },
+            confirmButton = { TextButton(onClick = { ShareState.approve(ip) }) { Text(tr("Allow", "অনুমতি দিন")) } },
+            dismissButton = { TextButton(onClick = { ShareState.deny(ip) }) { Text(tr("Deny", "বাতিল")) } }
+        )
+    }
+
     Column(Modifier.fillMaxSize()) {
         TopBar(tr("Receive", "গ্রহণ"), { stopAndBack() }) { RoundIconButton(Ic.Power) { stopAndBack() } }
         LazyColumn(
@@ -805,9 +826,10 @@ private fun TransferScreen(onBack: () -> Unit) {
 @Composable
 private fun FilesScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val received by ShareState.received.collectAsState()
+    val ctx = LocalContext.current
+    val history by ShareState.history.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        TopBar(tr("Received files", "পাওয়া ফাইল"), onBack)
+        TopBar(tr("History", "হিস্ট্রি"), onBack) { RoundIconButton(Ic.Close) { ShareState.clearHistory(ctx) } }
         LazyColumn(
             Modifier.weight(1f).navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp),
@@ -822,10 +844,19 @@ private fun FilesScreen(onBack: () -> Unit) {
                     color = muted(), fontSize = 13.sp
                 )
             }
-            if (received.isEmpty()) {
-                item { EmptyState(Ic.Folder, tr("No files yet", "এখনো কোনো ফাইল নেই")) }
+            if (history.isEmpty()) {
+                item { EmptyState(Ic.Folder, tr("No transfers yet", "এখনো কোনো ট্রান্সফার নেই")) }
             }
-            items(received) { f -> FileRow(f.name, f.size, Ic.Check, Green) }
+            items(history) { h ->
+                val stamp = java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault())
+                    .format(java.util.Date(h.time))
+                val arrow = if (h.dir == "in") "↓ " else "↑ "
+                FileRow(
+                    arrow + h.name, h.size,
+                    if (h.ok) Ic.Check else Ic.Close,
+                    if (h.ok) Green else MaterialTheme.colorScheme.error
+                ) { Text(stamp, style = MaterialTheme.typography.bodySmall, color = muted()) }
+            }
         }
     }
 }

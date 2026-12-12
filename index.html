@@ -85,8 +85,8 @@ const SV={
  phone:'<svg viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 18h.01"/></svg>'
 };
 const I={
- en:{send:'Send to phone',get:'Get from phone',pinq:'Enter the 4-digit PIN shown in the phone app:',enter:'Enter',wrong:'Wrong PIN',drop:'Drag files here or click to choose',refresh:'Refresh',none:'No files have been shared from the phone yet.',dl:'Download',done:'Done',fail:'Failed'},
- bn:{send:'ফোনে পাঠান',get:'ফোন থেকে নিন',pinq:'ফোনের অ্যাপে দেখানো ৪ সংখ্যার পিন দিন:',enter:'প্রবেশ',wrong:'ভুল পিন',drop:'ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন',refresh:'রিফ্রেশ',none:'ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।',dl:'ডাউনলোড',done:'সম্পন্ন',fail:'ব্যর্থ'}
+ en:{send:'Send to phone',get:'Get from phone',pinq:'Enter the 4-digit PIN shown in the phone app:',enter:'Enter',wrong:'Wrong PIN',drop:'Drag files here or click to choose',refresh:'Refresh',none:'No files have been shared from the phone yet.',dl:'Download',done:'Done',fail:'Failed',wait:'Waiting for approval on the phone...',denied:'Denied on the phone',locked:'Too many wrong PINs. Wait 1 minute.',zip:'Download all (ZIP)'},
+ bn:{send:'ফোনে পাঠান',get:'ফোন থেকে নিন',pinq:'ফোনের অ্যাপে দেখানো ৪ সংখ্যার পিন দিন:',enter:'প্রবেশ',wrong:'ভুল পিন',drop:'ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন',refresh:'রিফ্রেশ',none:'ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।',dl:'ডাউনলোড',done:'সম্পন্ন',fail:'ব্যর্থ',wait:'ফোনে অনুমতির অপেক্ষায়...',denied:'ফোনে বাতিল করা হয়েছে',locked:'অনেকবার ভুল পিন। ১ মিনিট অপেক্ষা করুন।',zip:'সব ডাউনলোড (ZIP)'}
 };
 const qs=new URLSearchParams(location.search);
 let lang=qs.get('lang');
@@ -97,6 +97,7 @@ let pin=qs.get('pin');
 if(!pin){try{pin=sessionStorage.getItem('pin')}catch(e){}}
 pin=pin||'';
 let authed=false;
+let locked=false;
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
 
 function applyLang(){
@@ -129,7 +130,8 @@ function mkRow(iconSvg,cls,name,size){
 
 async function loadFiles(){
   const r=await fetch('/api/files',{headers:{'X-Pin':pin}});
-  if(r.status===401){authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#login').hidden=false;return false;}
+  locked=(r.status===429);
+  if(r.status===401||locked){authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#login').hidden=false;return false;}
   const d=await r.json();
   if(!authed){authed=true;try{sessionStorage.setItem('pin',pin)}catch(e){}$('#login').hidden=true;$('#nav').hidden=false;show('up');}
   const box=$('#dlist');box.textContent='';
@@ -144,10 +146,15 @@ async function loadFiles(){
     a.href='/dl/'+encodeURIComponent(f.id)+'?pin='+encodeURIComponent(pin);a.download=f.name;
     row.appendChild(a);box.appendChild(row);
   });
+  if(d.files.length>1){
+    const z=document.createElement('a');z.className='btn light';z.style.marginTop='14px';z.innerHTML=SV.down;
+    z.appendChild(document.createTextNode(t('zip')));
+    z.href='/zip?pin='+encodeURIComponent(pin);box.appendChild(z);
+  }
   return true;
 }
 
-$('#go').onclick=async()=>{pin=$('#pin').value.trim();const ok=await loadFiles();$('#err').textContent=ok?'':t('wrong');};
+$('#go').onclick=async()=>{pin=$('#pin').value.trim();const ok=await loadFiles();$('#err').textContent=ok?'':(locked?t('locked'):t('wrong'));};
 $('#refresh').onclick=loadFiles;
 setInterval(()=>{if(authed&&!$('#down').hidden)loadFiles();},3000);
 
@@ -155,15 +162,15 @@ function sendOne(file,row){
   return new Promise(res=>{
     const ic=row.querySelector('.ico');
     const bar=document.createElement('progress');bar.max=100;bar.value=0;
-    const st=document.createElement('small');st.textContent='0%';
+    const st=document.createElement('small');st.textContent=t('wait');
     row.insertBefore(bar,null);row.querySelector('.n').appendChild(st);
     const x=new XMLHttpRequest();
     x.open('POST','/api/upload');
     x.setRequestHeader('X-Pin',pin);
     x.setRequestHeader('X-File-Name',encodeURIComponent(file.name));
     x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;bar.value=p;st.textContent=Math.round(p)+'%';}};
-    const fin=(ok)=>{bar.remove();ic.className='ico '+(ok?'ok':'err');ic.innerHTML=ok?SV.check:SV.close;st.textContent=ok?t('done'):t('fail');res();};
-    x.onload=()=>fin(x.status===200);
+    const fin=(ok,msg)=>{bar.remove();ic.className='ico '+(ok?'ok':'err');ic.innerHTML=ok?SV.check:SV.close;st.textContent=ok?t('done'):(msg||t('fail'));res();};
+    x.onload=()=>fin(x.status===200,x.status===403?t('denied'):x.status===429?t('locked'):null);
     x.onerror=()=>fin(false);
     x.send(file);
   });

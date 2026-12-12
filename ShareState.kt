@@ -6,6 +6,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
@@ -13,6 +16,8 @@ import java.util.UUID
 data class SharedFile(val id: String, val name: String, val uri: Uri, val size: Long)
 data class ReceivedFile(val name: String, val size: Long)
 data class Transfer(val id: String, val name: String, val size: Long, val sent: Long, val status: String)
+
+data class HistoryItem(val name: String, val size: Long, val dir: String, val time: Long, val ok: Boolean)
 
 object ShareState {
     val running = MutableStateFlow(false)
@@ -22,6 +27,59 @@ object ShareState {
     val shared = MutableStateFlow<List<SharedFile>>(emptyList())
     val received = MutableStateFlow<List<ReceivedFile>>(emptyList())
     val transfers = MutableStateFlow<List<Transfer>>(emptyList())
+
+    // --- Approval of incoming senders (by IP) ---
+    val approved: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val deniedUntil = ConcurrentHashMap<String, Long>()
+    val pending = MutableStateFlow<List<String>>(emptyList())
+
+    fun resetSession() {
+        approved.clear(); deniedUntil.clear(); pending.value = emptyList()
+    }
+
+    fun approve(ip: String) {
+        approved.add(ip)
+        pending.update { it - ip }
+    }
+
+    fun deny(ip: String) {
+        deniedUntil[ip] = System.currentTimeMillis() + 60_000
+        pending.update { it - ip }
+    }
+
+    // --- Persistent transfer history (last 100) ---
+    val history = MutableStateFlow<List<HistoryItem>>(emptyList())
+
+    fun loadHistory(ctx: Context) {
+        val raw = ctx.getSharedPreferences("hm", Context.MODE_PRIVATE).getString("history", "[]") ?: "[]"
+        history.value = try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map {
+                val o = a.getJSONObject(it)
+                HistoryItem(o.getString("n"), o.getLong("s"), o.getString("d"), o.getLong("t"), o.getBoolean("k"))
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun addHistory(ctx: Context, item: HistoryItem) {
+        val list = (listOf(item) + history.value).take(100)
+        history.value = list
+        saveHistory(ctx, list)
+    }
+
+    fun clearHistory(ctx: Context) {
+        history.value = emptyList()
+        saveHistory(ctx, emptyList())
+    }
+
+    private fun saveHistory(ctx: Context, list: List<HistoryItem>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("n", it.name).put("s", it.size).put("d", it.dir).put("t", it.time).put("k", it.ok)) }
+        ctx.getSharedPreferences("hm", Context.MODE_PRIVATE).edit().putString("history", a.toString()).apply()
+    }
 
     fun resolve(ctx: Context, uris: List<Uri>): List<SharedFile> = uris.mapNotNull { u ->
         try {

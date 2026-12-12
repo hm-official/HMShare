@@ -29,6 +29,7 @@ object Sender {
                     false
                 }
                 change(f.id) { it.copy(status = if (ok) "done" else "failed") }
+                ShareState.addHistory(app, HistoryItem(f.name, f.size, "out", System.currentTimeMillis(), ok))
             }
         }
     }
