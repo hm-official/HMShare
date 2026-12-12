@@ -110,6 +110,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
     // Ask the phone owner to allow this sender (once per IP per session)
     private fun awaitApproval(ip: String): Boolean {
         if (ip in ShareState.approved) return true
+        if (!Prefs.confirm) { ShareState.approve(ip); return true }
         if ((ShareState.deniedUntil[ip] ?: 0L) > System.currentTimeMillis()) return false
         ShareState.pending.update { if (ip in it) it else it + ip }
         val end = System.currentTimeMillis() + 45_000

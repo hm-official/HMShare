@@ -91,6 +91,13 @@ object ShareState {
         saveHistory(ctx, list)
     }
 
+    @Synchronized
+    fun removeHistory(ctx: Context, item: HistoryItem) {
+        val list = history.value.toMutableList().also { it.remove(item) }
+        history.value = list
+        saveHistory(ctx, list)
+    }
+
     fun clearHistory(ctx: Context) {
         history.value = emptyList()
         saveHistory(ctx, emptyList())

@@ -13,6 +13,8 @@ object Prefs {
     var pinMode by mutableStateOf("random4")    // random4 | random6 | fixed
     var fixedPin by mutableStateOf("")
     var idleMin by mutableStateOf(30)           // 0 = never auto-stop
+    var confirm by mutableStateOf(true)         // ask before a new sender may connect
+    var deviceName by mutableStateOf("")        // shown in the app (empty = phone model)
 
     private fun sp(ctx: Context) = ctx.applicationContext.getSharedPreferences("hm", Context.MODE_PRIVATE)
 
@@ -24,6 +26,8 @@ object Prefs {
         pinMode = p.getString("pinMode", "random4") ?: "random4"
         fixedPin = p.getString("fixedPin", "") ?: ""
         idleMin = p.getInt("idleMin", 30)
+        confirm = p.getBoolean("confirm", true)
+        deviceName = p.getString("device", "") ?: ""
     }
 
     fun setTheme(ctx: Context, v: String) { theme = v; sp(ctx).edit().putString("theme", v).apply() }
@@ -32,6 +36,8 @@ object Prefs {
     fun setPinMode(ctx: Context, v: String) { pinMode = v; sp(ctx).edit().putString("pinMode", v).apply() }
     fun setFixedPin(ctx: Context, v: String) { fixedPin = v; sp(ctx).edit().putString("fixedPin", v).apply() }
     fun setIdle(ctx: Context, v: Int) { idleMin = v; sp(ctx).edit().putInt("idleMin", v).apply() }
+    fun setConfirm(ctx: Context, v: Boolean) { confirm = v; sp(ctx).edit().putBoolean("confirm", v).apply() }
+    fun setDeviceName(ctx: Context, v: String) { deviceName = v.trim().take(30); sp(ctx).edit().putString("device", deviceName).apply() }
 
     /** Folder name made safe: letters, digits, space, _ and - only. */
     fun cleanFolder(): String =
