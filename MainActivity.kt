@@ -1,6 +1,14 @@
 package com.hm.share
 
 import android.Manifest
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -116,9 +124,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
@@ -189,7 +194,7 @@ private fun screenDepth(s: String) = when (s) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()))
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(Color.Transparent.toArgb(), Color.Transparent.toArgb()))
         Lang.init(this)
         Prefs.init(this)
         ShareState.loadHistory(this)
@@ -213,7 +218,7 @@ private fun AppTheme(content: @Composable () -> Unit) {
         )
     else
         lightColorScheme(
-            primary = Color(0xFF1E6FFF), background = Color(0xFFF2F5FB),
+            primary = Color(0xFF1677FF), background = Color(0xFFF4F8FF),
             surface = Color.White, surfaceVariant = Color(0xFFE6ECF8)
         )
     MaterialTheme(colorScheme = scheme) {
@@ -304,25 +309,17 @@ private fun muted() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
 
 @Composable
 private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
-    Box(
-        Modifier.size(42.dp).bounceClick(onClick).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)),
-        contentAlignment = Alignment.Center
-    ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+    Box(Modifier.size(42.dp).bounceClick(onClick).softCard(21.dp), contentAlignment = Alignment.Center) {
+        Icon(icon, null, modifier = Modifier.size(21.dp))
+    }
 }
 
 @Composable
 private fun TopBar(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().headerBg().statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIconButton(Ic.Back, onBack)
         Spacer(Modifier.width(12.dp))
-        Text(
-            title, Modifier.weight(1f), color = Color.White,
-            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
-        )
+        Text(title, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
         trailing()
     }
 }
@@ -378,7 +375,10 @@ private fun EmptyState(icon: ImageVector, text: String) {
 private fun Root() {
     var screen by remember { mutableStateOf("home") }
     var pickMode by remember { mutableStateOf("send") }
+    fun go(t: String) { if (t == "pick") pickMode = "send"; screen = t }
+    Column(Modifier.fillMaxSize()) {
     AnimatedContent(
+        modifier = Modifier.weight(1f).let { if (screen != "transfer") it.consumeWindowInsets(WindowInsets.navigationBars) else it },
         targetState = screen,
         transitionSpec = {
             val forward = screenDepth(targetState) >= screenDepth(initialState)
@@ -390,12 +390,7 @@ private fun Root() {
     ) { s ->
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     when (s) {
-        "home" -> Home(
-            onSend = { pickMode = "send"; screen = "pick" },
-            onReceive = { screen = "receive" },
-            onFiles = { screen = "files" },
-            onSettings = { screen = "settings" }
-        )
+        "home" -> Home(::go)
         "pick" -> Pick(
             mode = pickMode,
             onBack = { screen = if (pickMode == "pc") "receive" else "home" },
@@ -407,115 +402,111 @@ private fun Root() {
         )
         "transfer" -> TransferScreen(onBack = { screen = "home" })
         "settings" -> SettingsScreen(onBack = { screen = "home" })
-        else -> FilesScreen(onBack = { screen = "home" })
+        "history" -> HistoryScreen(onBack = { screen = "home" })
+        else -> MyFiles(onBack = { screen = "home" })
     }
+        }
+    }
+    if (screen != "transfer") BottomBar(screen, ::go)
+    }
+}
+
+@Composable
+private fun BottomBar(current: String, go: (String) -> Unit) {
+    val items = listOf(
+        Triple("home", Ic.Phone, tr("Home", "হোম")), Triple("pick", Ic.Send, tr("Send", "পাঠান")),
+        Triple("receive", Ic.Download, tr("Receive", "গ্রহণ")), Triple("history", Ic.Clock, tr("History", "হিস্ট্রি")),
+        Triple("settings", Ic.Gear, tr("Settings", "সেটিংস"))
+    )
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(vertical = 8.dp)) {
+        items.forEach { (key, icon, label) ->
+            val c = if (key == current) MaterialTheme.colorScheme.primary else muted()
+            Column(Modifier.weight(1f).clickable { go(key) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(icon, null, tint = c, modifier = Modifier.size(23.dp))
+                Text(label, color = c, fontSize = 11.sp, maxLines = 1)
+            }
         }
     }
 }
 
 @Composable
-private fun ActionCard(icon: ImageVector, label: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+private fun Tile(icon: ImageVector, title: String, sub: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.bounceClick(onClick).shadow(4.dp, shape, ambientColor = Color(0x201E6FFF), spotColor = Color(0x301E6FFF))
-            .clip(shape).background(MaterialTheme.colorScheme.surface).padding(vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier.bounceClick(onClick).clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(color.copy(alpha = 0.82f), color))).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Box(
-            Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(color),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
-        Spacer(Modifier.height(10.dp))
-        Text(label, fontWeight = FontWeight.SemiBold)
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(30.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text(sub, color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, maxLines = 1)
     }
 }
 
 @Composable
-private fun StepRow(icon: ImageVector, title: String, text: String) {
-    Row(verticalAlignment = Alignment.Top) {
-        Box(
-            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(title, fontWeight = FontWeight.Bold)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = muted())
-        }
-    }
-}
-
-@Composable
-private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit, onSettings: () -> Unit) {
+private fun Home(go: (String) -> Unit) {
+    val history by ShareState.history.collectAsState()
     val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().headerBg().statusBarsPadding()
-                .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 34.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) { Icon(Ic.Share, null, tint = Color.White, modifier = Modifier.size(26.dp)) }
-            Spacer(Modifier.width(14.dp))
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ic.Send, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("HM Share", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(
-                    tr("Fast & simple file sharing", "দ্রুত ও সহজ ফাইল শেয়ার"),
-                    color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall
-                )
+                Text("HM Share", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Fast & simple file sharing", "দ্রুত ও সহজ ফাইল শেয়ার"), fontSize = 12.sp, color = muted())
             }
-            RoundIconButton(Ic.Gear, onSettings)
-            Spacer(Modifier.width(8.dp))
-            Row(
-                Modifier.bounceClick { Lang.set(ctx, if (Lang.code == "en") "bn" else "en") }
-                    .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ic.Globe, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (Lang.code == "en") "বাংলা" else "English", color = Color.White, fontSize = 13.sp)
-            }
+            RoundIconButton(Ic.Folder) { go("files") }
         }
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ActionCard(Ic.Send, tr("Send", "পাঠান"), Blue1, Modifier.weight(1f).appear(0), onSend)
-                ActionCard(Ic.Download, tr("Receive", "গ্রহণ"), Green, Modifier.weight(1f).appear(70), onReceive)
-                ActionCard(Ic.Folder, tr("History", "হিস্ট্রি"), Orange, Modifier.weight(1f).appear(140), onFiles)
+        Text(tr("Share files,\nconnect people", "ফাইল শেয়ার করুন,\nযুক্ত থাকুন"), fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(Ic.Send, tr("Send", "পাঠান"), tr("To other devices", "অন্য ডিভাইসে"), Color(0xFF1677FF), Modifier.weight(1f)) { go("pick") }
+            Tile(Ic.Download, tr("Receive", "গ্রহণ"), tr("From other devices", "অন্য ডিভাইস থেকে"), Green, Modifier.weight(1f)) { go("receive") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Tile(Ic.Clock, tr("History", "হিস্ট্রি"), tr("Your transfers", "আপনার ট্রান্সফার"), Purple, Modifier.weight(1f)) { go("history") }
+            Tile(Ic.Gear, tr("Settings", "সেটিংস"), tr("Preferences", "পছন্দ"), Orange, Modifier.weight(1f)) { go("settings") }
+        }
+        FileLink(Ic.Scan, tr("Quick Share", "কুইক শেয়ার"), tr("Pick files, then scan QR", "ফাইল বেছে QR স্ক্যান করুন")) { go("pick") }
+        if (history.isNotEmpty()) SectionTitle(tr("Recent Files", "সাম্প্রতিক ফাইল"))
+        history.take(3).forEach { h ->
+            FileRow(h.name, h.size, onClick = if (h.ok && h.uri.isNotEmpty()) ({ openUri(ctx, h.uri, h.name) }) else null)
+        }
+    }
+}
+
+@Composable
+private fun FileLink(icon: ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().softCard(18.dp).clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(sub, fontSize = 12.sp, color = muted())
+        }
+        Icon(Ic.Forward, null, tint = muted(), modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun MyFiles(onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val ctx = LocalContext.current
+    val stat = remember { android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path) }
+    val used = stat.totalBytes - stat.availableBytes
+    val counts by produceState(listOf(0, 0, 0, 0)) {
+        value = withContext(Dispatchers.IO) { listOf(3, 1, 4, 2).map { loadItems(ctx, it).size } }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(tr("My Files", "আমার ফাইল"), onBack)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FileRow(tr("Internal Storage used", "ব্যবহৃত স্টোরেজ"), used, Ic.Phone) {
+                Text("${used * 100 / stat.totalBytes.coerceAtLeast(1)}%", fontWeight = FontWeight.Bold)
             }
-            Column(
-                Modifier.fillMaxWidth().appear(220).softCard(22.dp)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                SectionTitle(tr("How it works", "কীভাবে কাজ করে"))
-                StepRow(
-                    Ic.Phone, tr("Phone → Phone", "ফোন → ফোন"),
-                    tr(
-                        "One taps Receive and shows the QR. The other taps Send, picks files, then scans the QR.",
-                        "একজন গ্রহণ চেপে QR দেখায়। অন্যজন পাঠান চেপে ফাইল বেছে QR স্ক্যান করে।"
-                    )
-                )
-                StepRow(
-                    Ic.Monitor, tr("PC ↔ Phone", "পিসি ↔ ফোন"),
-                    tr(
-                        "Tap Receive on the phone, then open the shown address in the PC browser.",
-                        "ফোনে গ্রহণ চাপুন, পিসির ব্রাউজারে দেখানো ঠিকানা খুলুন।"
-                    )
-                )
-                StepRow(
-                    Ic.Wifi, tr("Same network", "একই নেটওয়ার্ক"),
-                    tr(
-                        "Both devices must be on the same Wi-Fi or one device's hotspot.",
-                        "দুই ডিভাইস একই Wi-Fi বা একজনের হটস্পটে থাকতে হবে।"
-                    )
-                )
+            listOf(tr("Images", "ছবি"), tr("Videos", "ভিডিও"), tr("Audio", "অডিও"), "APKs").forEachIndexed { i, n ->
+                FileLink(listOf(Ic.Image, Ic.Video, Ic.Music, Ic.Apps)[i], n, "${counts[i]} items") {}
             }
         }
     }
@@ -570,6 +561,7 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
     var granted by remember { mutableStateOf(hasMedia(ctx)) }
     var items by remember { mutableStateOf<List<SharedFile>>(emptyList()) }
     var msg by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         granted = hasMedia(ctx)
@@ -604,21 +596,24 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
             onDone()
             return
         }
-        val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-        GmsBarcodeScanning.getClient(ctx, opts).startScan()
-            .addOnSuccessListener { b ->
-                val u = Uri.parse(b.rawValue ?: "")
-                val pin = u.getQueryParameter("pin")
-                if (u.host == null || pin == null) {
-                    msg = tr("Invalid QR code", "ভুল QR কোড")
-                } else {
-                    val port = if (u.port > 0) u.port else 80
-                    Sender.send(ctx, "http://${u.host}:$port", pin, files)
-                    onDone()
-                }
-            }
-            .addOnFailureListener { msg = tr("Scan failed: ${it.message}", "স্ক্যান করা যায়নি: ${it.message}") }
+        scanning = true
     }
+
+    if (scanning) ScanScreen(
+        onClose = { scanning = false },
+        onResult = { raw ->
+            scanning = false
+            val u = Uri.parse(raw)
+            val host = if (u.isHierarchical) u.host else null
+            val pin = if (u.isHierarchical) u.getQueryParameter("pin") else null
+            if (host == null || pin == null) {
+                msg = tr("Invalid QR code", "ভুল QR কোড")
+            } else {
+                Sender.send(ctx, "http://$host:${if (u.port > 0) u.port else 80}", pin, selected.values.toList())
+                onDone()
+            }
+        }
+    )
 
     val tabIcons = listOf(Ic.Folder, Ic.Video, Ic.Apps, Ic.Image, Ic.Music)
     val tabNames = listOf(
@@ -627,12 +622,13 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(tr("Select files", "ফাইল বাছাই"), onBack)
+        TopBar(tr("Send Files", "ফাইল পাঠান"), onBack)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            tabNames.forEachIndexed { i, n ->
+            listOf(0, 3, 1, 2, 4).forEach { i ->
+                val n = tabNames[i]
                 val sel = tab == i
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
@@ -651,21 +647,24 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (tab == 0) {
-                Column(
-                    Modifier.fillMaxSize().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
-                ) {
-                    Icon(Ic.Folder, null, tint = primary, modifier = Modifier.size(56.dp))
-                    Text(
-                        tr("Choose files from any folder.", "যেকোনো ফোল্ডার থেকে ফাইল বাছাই করুন।"),
-                        textAlign = TextAlign.Center
-                    )
-                    Button(onClick = { docLauncher.launch(arrayOf("*/*")) }, shape = CircleShape) {
-                        Text(tr("Browse files", "ফাইল ব্রাউজ করুন"))
+                val line = primary.copy(alpha = 0.5f)
+                LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().clickable { docLauncher.launch(arrayOf("*/*")) }.drawBehind {
+                                drawRoundRect(line, cornerRadius = CornerRadius(18.dp.toPx()),
+                                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
+                            }.padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(Ic.Folder, null, tint = primary, modifier = Modifier.size(48.dp))
+                            Text(tr("Tap to select files", "ফাইল বাছতে চাপুন"), fontWeight = FontWeight.Bold)
+                            Text(tr("Supports multiple files", "একাধিক ফাইল বাছা যায়"), fontSize = 12.sp, color = muted())
+                        }
                     }
-                    OutlinedButton(onClick = { treeLauncher.launch(null) }, shape = CircleShape) {
-                        Text(tr("Choose a whole folder", "পুরো ফোল্ডার বাছাই করুন"))
+                    item { TextButton(onClick = { treeLauncher.launch(null) }) { Text(tr("Choose a whole folder", "পুরো ফোল্ডার বাছাই করুন")) } }
+                    items(selected.values.toList(), key = { it.id }) { f ->
+                        FileRow(f.name, f.size) { RoundTinyClose { selected.remove(f.id) } }
                     }
                 }
             } else if (!granted && tab != 2) {
@@ -770,7 +769,7 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(tr("Receive", "গ্রহণ"), { stopAndBack() }) { RoundIconButton(Ic.Power) { stopAndBack() } }
+        TopBar(tr("Receive Files", "ফাইল গ্রহণ"), { stopAndBack() }) { RoundIconButton(Ic.Power) { stopAndBack() } }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
@@ -821,7 +820,7 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
                             Icon(Ic.Scan, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                tr("Other phone: tap Send and scan this QR", "অন্য ফোন: পাঠান চেপে এই QR স্ক্যান করুন"),
+                                tr("Scan QR Code from the other phone", "অন্য ফোন: পাঠান চেপে এই QR স্ক্যান করুন"),
                                 fontSize = 13.sp, fontWeight = FontWeight.Medium
                             )
                         }
@@ -848,6 +847,18 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
                             }
                         }
                     }
+                }
+            }
+            if (running) item {
+                val link = "$url/?pin=$pin&lang=${Lang.code}"
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FileLink(Ic.Share, tr("Share Link", "লিংক শেয়ার"), tr("Send to another device", "অন্য ডিভাইসে পাঠান")) {
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), "HM Share"))
+                    }
+                    FileLink(Ic.Globe, tr("Copy Link", "লিংক কপি"), url) {
+                        (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("HM Share", link))
+                    }
+                    FileLink(Ic.Phone, tr("Device name", "ডিভাইসের নাম"), Build.MODEL) {}
                 }
             }
             item {
@@ -913,6 +924,24 @@ private fun TransferScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
+                val total = list.sumOf { it.size }
+                val sent = list.sumOf { it.sent }
+                val frac = if (total > 0) (sent.toFloat() / total).coerceIn(0f, 1f) else 0f
+                val ring = MaterialTheme.colorScheme.primary
+                val track = MaterialTheme.colorScheme.surfaceVariant
+                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.size(170.dp)) {
+                        val st = Stroke(12.dp.toPx(), cap = StrokeCap.Round)
+                        drawArc(track, 0f, 360f, false, style = st)
+                        drawArc(ring, -90f, 360f * frac, false, style = st)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${(frac * 100).toInt()}%", fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                        Text("${fmt(sent)} / ${fmt(total)}", fontSize = 12.sp, color = muted())
+                    }
+                }
+            }
+            item {
                 val done = list.count { it.status == "done" }
                 Text(
                     tr("Done: $done / ${list.size}", "সম্পন্ন: $done / ${list.size}"),
@@ -977,10 +1006,13 @@ private fun TransferScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun FilesScreen(onBack: () -> Unit) {
+private fun HistoryScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
     val history by ShareState.history.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("all") }
+    val shown = history.filter { it.name.contains(query, true) && (filter == "all" || (it.dir == "in") == (filter == "in")) }
     Column(Modifier.fillMaxSize()) {
         TopBar(tr("History", "হিস্ট্রি"), onBack) { RoundIconButton(Ic.Close) { ShareState.clearHistory(ctx) } }
         LazyColumn(
@@ -988,6 +1020,13 @@ private fun FilesScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    shape = RoundedCornerShape(16.dp), placeholder = { Text(tr("Search files...", "ফাইল খুঁজুন...")) })
+            }
+            item {
+                ChoiceRow(listOf("all" to tr("All", "সব"), "out" to tr("Sent", "পাঠানো"), "in" to tr("Received", "পাওয়া")), filter) { filter = it }
+            }
             item {
                 Text(
                     tr(
@@ -997,10 +1036,10 @@ private fun FilesScreen(onBack: () -> Unit) {
                     color = muted(), fontSize = 13.sp
                 )
             }
-            if (history.isEmpty()) {
+            if (shown.isEmpty()) {
                 item { EmptyState(Ic.Folder, tr("No transfers yet", "এখনো কোনো ট্রান্সফার নেই")) }
             }
-            items(history) { h ->
+            items(shown) { h ->
                 val ext = h.name.substringAfterLast('.', "").lowercase()
                 val isMedia = ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "mp4", "mkv", "webm", "mov", "3gp")
                 val thumb by produceState<ImageBitmap?>(null, h.uri) {
@@ -1067,11 +1106,12 @@ private fun SettingGroup(
     icon: ImageVector, accent: Color, title: String, subtitle: String, delayMs: Int,
     content: @Composable () -> Unit
 ) {
+    var open by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().appear(delayMs).softCard(22.dp).padding(16.dp),
+        Modifier.fillMaxWidth().appear(delayMs).softCard(18.dp).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
@@ -1084,7 +1124,7 @@ private fun SettingGroup(
                 }
             }
         }
-        content()
+        if (open) content()
     }
 }
 
@@ -1163,6 +1203,22 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
+            SettingGroup(Ic.Globe, Blue1, tr("Language", "ভাষা"), if (Lang.code == "en") "English" else "বাংলা", 30) {
+                ChoiceRow(listOf("en" to "English", "bn" to "বাংলা"), Lang.code) { Lang.set(ctx, it) }
+            }
+            FileLink(Ic.Wifi, tr("Notifications", "নোটিফিকেশন"), tr("Open phone settings", "ফোনের সেটিংস খুলুন")) {
+                ctx.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName))
+            }
+            var cache by remember { mutableStateOf(ctx.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }) }
+            FileLink(Ic.Close, tr("Clear cache", "ক্যাশ মুছুন"), fmt(cache)) {
+                if (ShareState.running.value) {
+                    Toast.makeText(ctx, tr("Stop Receive first", "আগে গ্রহণ বন্ধ করুন"), Toast.LENGTH_SHORT).show()
+                } else {
+                    ctx.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                    cache = 0L
+                }
+            }
             SettingGroup(Ic.Sun, Purple, tr("Theme", "থিম"), tr("Choose how the app looks", "অ্যাপ কেমন দেখাবে বাছুন"), 60) {
                 ChoiceRow(
                     listOf("system" to tr("System", "সিস্টেম"), "light" to tr("Light", "লাইট"), "dark" to tr("Dark", "ডার্ক")),
