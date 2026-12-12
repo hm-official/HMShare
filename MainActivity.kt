@@ -53,6 +53,27 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.delay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.KeyboardType
@@ -109,8 +130,60 @@ private val Blue2 = Color(0xFF3AA8FF)
 private val Green = Color(0xFF22A06B)
 private val Orange = Color(0xFFF59E0B)
 private val Red = Color(0xFFE5484D)
-private val headerBrush = Brush.horizontalGradient(listOf(Blue1, Blue2))
+private val headerBrush = Brush.linearGradient(listOf(Blue1, Color(0xFF2B7BFF), Blue2))
 private val headerShape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
+
+private val Purple = Color(0xFF8B5CF6)
+private val Teal = Color(0xFF06B6D4)
+
+/** Header background: diagonal gradient with soft translucent circles. */
+private fun Modifier.headerBg(): Modifier = this
+    .clip(headerShape)
+    .background(headerBrush)
+    .drawBehind {
+        drawCircle(Color.White.copy(alpha = 0.08f), size.height * 0.95f, Offset(size.width * 0.93f, -size.height * 0.12f))
+        drawCircle(Color.White.copy(alpha = 0.06f), size.height * 0.6f, Offset(size.width * 0.1f, size.height * 1.05f))
+    }
+
+/** Card with a soft blue-tinted shadow. */
+@Composable
+private fun Modifier.softCard(radius: Dp = 20.dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return this
+        .shadow(3.dp, shape, ambientColor = Color(0x201E6FFF), spotColor = Color(0x301E6FFF))
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surface)
+}
+
+/** Springy press effect. Put it BEFORE clip/background so the whole element scales. */
+@Composable
+private fun Modifier.bounceClick(onClick: () -> Unit): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.94f else 1f, spring(dampingRatio = 0.55f, stiffness = 600f), label = "press"
+    )
+    return this
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(interactionSource = src, indication = null, onClick = onClick)
+}
+
+/** Fades and slides an element in when it first appears. */
+@Composable
+private fun Modifier.appear(delayMs: Int = 0): Modifier {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(delayMs.toLong())
+        a.animateTo(1f, tween(420))
+    }
+    return this.graphicsLayer { alpha = a.value; translationY = (1f - a.value) * 36f }
+}
+
+private fun screenDepth(s: String) = when (s) {
+    "home" -> 0
+    "pick", "transfer" -> 2
+    else -> 1
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -231,7 +304,7 @@ private fun muted() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
 @Composable
 private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
     Box(
-        Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable(onClick = onClick),
+        Modifier.size(42.dp).bounceClick(onClick).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)),
         contentAlignment = Alignment.Center
     ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
 }
@@ -239,7 +312,7 @@ private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
 @Composable
 private fun TopBar(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth().background(headerBrush, headerShape).statusBarsPadding()
+        Modifier.fillMaxWidth().headerBg().statusBarsPadding()
             .padding(horizontal = 14.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -260,7 +333,7 @@ private fun FileRow(
     trailing: @Composable () -> Unit = {}
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+        Modifier.fillMaxWidth().softCard(16.dp)
             .let { if (onClick != null) it.clickable { onClick() } else it }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -304,7 +377,18 @@ private fun EmptyState(icon: ImageVector, text: String) {
 private fun Root() {
     var screen by remember { mutableStateOf("home") }
     var pickMode by remember { mutableStateOf("send") }
-    when (screen) {
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            val forward = screenDepth(targetState) >= screenDepth(initialState)
+            val d = if (forward) 1 else -1
+            (slideInHorizontally(tween(320)) { d * it / 4 } + fadeIn(tween(320))) togetherWith
+                (slideOutHorizontally(tween(320)) { -d * it / 5 } + fadeOut(tween(200)))
+        },
+        label = "screen"
+    ) { s ->
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    when (s) {
         "home" -> Home(
             onSend = { pickMode = "send"; screen = "pick" },
             onReceive = { screen = "receive" },
@@ -324,14 +408,16 @@ private fun Root() {
         "settings" -> SettingsScreen(onBack = { screen = "home" })
         else -> FilesScreen(onBack = { screen = "home" })
     }
+        }
+    }
 }
 
 @Composable
 private fun ActionCard(icon: ImageVector, label: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(22.dp)
     Column(
-        modifier.shadow(4.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick).padding(vertical = 20.dp),
+        modifier.bounceClick(onClick).shadow(4.dp, shape, ambientColor = Color(0x201E6FFF), spotColor = Color(0x301E6FFF))
+            .clip(shape).background(MaterialTheme.colorScheme.surface).padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -364,7 +450,7 @@ private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit,
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().background(headerBrush, headerShape).statusBarsPadding()
+            Modifier.fillMaxWidth().headerBg().statusBarsPadding()
                 .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 34.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -383,8 +469,8 @@ private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit,
             RoundIconButton(Ic.Gear, onSettings)
             Spacer(Modifier.width(8.dp))
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
-                    .clickable { Lang.set(ctx, if (Lang.code == "en") "bn" else "en") }
+                Modifier.bounceClick { Lang.set(ctx, if (Lang.code == "en") "bn" else "en") }
+                    .clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -398,12 +484,12 @@ private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit,
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ActionCard(Ic.Send, tr("Send", "পাঠান"), Blue1, Modifier.weight(1f), onSend)
-                ActionCard(Ic.Download, tr("Receive", "গ্রহণ"), Green, Modifier.weight(1f), onReceive)
-                ActionCard(Ic.Folder, tr("History", "হিস্ট্রি"), Orange, Modifier.weight(1f), onFiles)
+                ActionCard(Ic.Send, tr("Send", "পাঠান"), Blue1, Modifier.weight(1f).appear(0), onSend)
+                ActionCard(Ic.Download, tr("Receive", "গ্রহণ"), Green, Modifier.weight(1f).appear(70), onReceive)
+                ActionCard(Ic.Folder, tr("History", "হিস্ট্রি"), Orange, Modifier.weight(1f).appear(140), onFiles)
             }
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface)
+                Modifier.fillMaxWidth().appear(220).softCard(22.dp)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -696,7 +782,13 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Ic.Wifi, null, tint = if (running) Green else Orange, modifier = Modifier.size(18.dp))
+                    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
+                        0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse-a"
+                    )
+                    Icon(
+                        Ic.Wifi, null, tint = if (running) Green else Orange,
+                        modifier = Modifier.size(18.dp).alpha(if (running) pulse else 1f)
+                    )
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (running) tr("Ready — waiting for connection", "প্রস্তুত — সংযোগের অপেক্ষায়")
@@ -717,8 +809,7 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
                 item {
                     val qr = remember(url, pin, Lang.code) { makeQr("$url/?pin=$pin&lang=${Lang.code}") }
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
-                            .background(MaterialTheme.colorScheme.surface).padding(20.dp),
+                        Modifier.fillMaxWidth().softCard(26.dp).padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
@@ -775,7 +866,7 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
                 item { SectionTitle(tr("Text from PC", "পিসি থেকে আসা লেখা")) }
                 items(texts.take(10)) { txt ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+                        Modifier.fillMaxWidth().softCard(16.dp)
                             .padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -836,8 +927,7 @@ private fun TransferScreen(onBack: () -> Unit) {
                     else -> MaterialTheme.colorScheme.primary
                 }
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surface).padding(14.dp),
+                    Modifier.fillMaxWidth().softCard(18.dp).padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -943,7 +1033,7 @@ private fun TextShareCard() {
     val shared by ShareState.sharedText.collectAsState()
     var draft by remember { mutableStateOf("") }
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+        Modifier.fillMaxWidth().softCard(22.dp).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         SectionTitle(tr("Text / clipboard", "লেখা / ক্লিপবোর্ড"))
@@ -972,31 +1062,56 @@ private fun TextShareCard() {
 }
 
 @Composable
-private fun SettingGroup(title: String, content: @Composable () -> Unit) {
+private fun SettingGroup(
+    icon: ImageVector, accent: Color, title: String, subtitle: String, delayMs: Int,
+    content: @Composable () -> Unit
+) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxWidth().appear(delayMs).softCard(22.dp).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        SectionTitle(title)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(icon, null, tint = accent, modifier = Modifier.size(22.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                if (subtitle.isNotEmpty()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = muted())
+                }
+            }
+        }
         content()
     }
 }
 
+/** Pill-shaped segmented control with an animated selection. */
 @Composable
 private fun ChoiceRow(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         options.forEach { (key, label) ->
             val on = key == selected
+            val bg by animateColorAsState(
+                if (on) MaterialTheme.colorScheme.primary else Color.Transparent, tween(220), label = "seg-bg"
+            )
+            val fg by animateColorAsState(
+                if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                tween(220), label = "seg-fg"
+            )
             Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                    .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { onPick(key) }.padding(vertical = 11.dp),
+                Modifier.weight(1f).bounceClick { onPick(key) }.clip(RoundedCornerShape(12.dp)).background(bg)
+                    .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    label, fontSize = 13.sp, maxLines = 1,
-                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    label, fontSize = 13.sp, maxLines = 1, color = fg,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium
                 )
             }
         }
@@ -1010,19 +1125,50 @@ private fun SettingsScreen(onBack: () -> Unit) {
     var folder by remember { mutableStateOf(Prefs.folder) }
     var port by remember { mutableStateOf(Prefs.port.toString()) }
     var fixed by remember { mutableStateOf(Prefs.fixedPin) }
+    val version = remember {
+        try {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+    val fieldShape = RoundedCornerShape(14.dp)
     Column(Modifier.fillMaxSize()) {
         TopBar(tr("Settings", "সেটিংস"), onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            SettingGroup(tr("Theme", "থিম")) {
+            // hero card
+            Row(
+                Modifier.fillMaxWidth().appear(0).clip(RoundedCornerShape(24.dp)).background(headerBrush)
+                    .drawBehind {
+                        drawCircle(Color.White.copy(alpha = 0.10f), size.height * 0.9f, Offset(size.width * 0.95f, -size.height * 0.15f))
+                    }
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(54.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Ic.Gear, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("HM Share", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text(
+                        tr("Make it work your way", "নিজের মতো করে সাজিয়ে নিন") + if (version.isNotEmpty()) "  •  v$version" else "",
+                        color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp
+                    )
+                }
+            }
+
+            SettingGroup(Ic.Sun, Purple, tr("Theme", "থিম"), tr("Choose how the app looks", "অ্যাপ কেমন দেখাবে বাছুন"), 60) {
                 ChoiceRow(
                     listOf("system" to tr("System", "সিস্টেম"), "light" to tr("Light", "লাইট"), "dark" to tr("Dark", "ডার্ক")),
                     Prefs.theme
                 ) { Prefs.setTheme(ctx, it) }
             }
-            SettingGroup(tr("PIN", "পিন")) {
+            SettingGroup(Ic.Lock, Orange, tr("PIN", "পিন"), tr("Needed on the PC to connect", "পিসি থেকে যুক্ত হতে যা লাগে"), 120) {
                 ChoiceRow(
                     listOf(
                         "random4" to tr("Random 4", "র‍্যান্ডম ৪"),
@@ -1039,27 +1185,36 @@ private fun SettingsScreen(onBack: () -> Unit) {
                             fixed = d
                             if (d.length >= 4) Prefs.setFixedPin(ctx, d)
                         },
-                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape,
                         isError = fixed.length < 4,
                         label = { Text(tr("4–8 digits", "৪–৮ সংখ্যা")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
                     )
                 }
             }
-            SettingGroup(tr("Auto-stop when idle", "অলস থাকলে অটো-স্টপ")) {
+            SettingGroup(
+                Ic.Clock, Green, tr("Auto-stop", "অটো-স্টপ"),
+                tr("Stop sharing when nothing is happening", "কিছু না চললে শেয়ারিং নিজে বন্ধ হবে"), 180
+            ) {
                 ChoiceRow(
                     listOf("0" to tr("Off", "বন্ধ"), "15" to "15m", "30" to "30m", "60" to "1h", "120" to "2h"),
                     Prefs.idleMin.toString()
                 ) { Prefs.setIdle(ctx, it.toInt()) }
             }
-            SettingGroup(tr("Save folder (inside Downloads)", "সেভ ফোল্ডার (Downloads-এর ভেতরে)")) {
+            SettingGroup(
+                Ic.Folder, Blue2, tr("Save folder", "সেভ ফোল্ডার"),
+                "Download/${Prefs.cleanFolder()}", 240
+            ) {
                 OutlinedTextField(
                     value = folder,
                     onValueChange = { folder = it.take(40); Prefs.setFolder(ctx, folder) },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape
                 )
             }
-            SettingGroup(tr("Port", "পোর্ট")) {
+            SettingGroup(
+                Ic.Wifi, Teal, tr("Port", "পোর্ট"),
+                tr("Change only if another app uses it", "অন্য অ্যাপ ব্যবহার করলে তবেই বদলান"), 300
+            ) {
                 OutlinedTextField(
                     value = port,
                     onValueChange = { v ->
@@ -1067,23 +1222,30 @@ private fun SettingsScreen(onBack: () -> Unit) {
                         port = d
                         d.toIntOrNull()?.let { if (it in 1024..65000) Prefs.setPort(ctx, it) }
                     },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape,
                     isError = port.toIntOrNull()?.let { it !in 1024..65000 } ?: true,
                     label = { Text("1024 – 65000") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
             }
-            Text(
-                tr(
-                    "Changes apply the next time you start Receive.",
-                    "পরিবর্তন পরের বার গ্রহণ চালু করলে কার্যকর হবে।"
-                ),
-                color = muted(), fontSize = 13.sp
-            )
+            Row(
+                Modifier.fillMaxWidth().appear(360).clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Ic.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    tr(
+                        "Saved automatically. Changes apply the next time you start Receive.",
+                        "নিজে থেকেই সেভ হয়। পরের বার গ্রহণ চালু করলে কার্যকর হবে।"
+                    ),
+                    color = muted(), fontSize = 12.sp
+                )
+            }
         }
     }
 }
-
 
 private fun openUri(ctx: Context, uri: String, name: String) {
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "*/*"
