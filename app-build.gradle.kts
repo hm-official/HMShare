@@ -11,8 +11,16 @@ android {
         applicationId = "com.hm.share"
         minSdk = 29
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+        versionName = "1.5"
+    }
+    signingConfigs {
+        getByName("debug") {
+            storeFile = System.getenv("KEYSTORE_FILE")?.let { file(it) } ?: storeFile
+            storePassword = System.getenv("KEY_PASSWORD") ?: storePassword
+            keyAlias = if (System.getenv("KEYSTORE_FILE") != null) "hmshare" else keyAlias
+            keyPassword = System.getenv("KEY_PASSWORD") ?: keyPassword
+        }
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {
@@ -37,5 +45,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
-    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
 }
