@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HM Share</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f4f7fb;color:#18222d}
+header{background:#1e88e5;color:#fff;padding:14px 20px}
+h1{margin:0 0 10px;font-size:22px}
+.tab{background:#ffffff33;color:#fff;border:0;border-radius:8px;padding:8px 16px;margin-right:8px;font-size:15px;cursor:pointer}
+.tab.active{background:#fff;color:#1e88e5;font-weight:700}
+main{max-width:720px;margin:20px auto;padding:0 16px}
+.box{background:#fff;border-radius:12px;padding:20px;box-shadow:0 1px 4px #0001}
+#drop{border:2px dashed #90caf9;border-radius:12px;padding:40px 10px;text-align:center;cursor:pointer;color:#1e88e5}
+#drop.over{background:#e3f2fd}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #eee}
+.row .n{flex:1;word-break:break-all}
+.row small{color:#667}
+progress{width:120px}
+a.btn,button.btn{background:#1e88e5;color:#fff;border:0;border-radius:8px;padding:8px 14px;text-decoration:none;cursor:pointer;font-size:14px}
+input{padding:10px;font-size:18px;border:1px solid #bbb;border-radius:8px;width:140px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+<h1>HM Share</h1>
+<nav id="nav" hidden>
+<button class="tab active" data-t="up">ফোনে পাঠান</button>
+<button class="tab" data-t="down">ফোন থেকে নিন</button>
+</nav>
+</header>
+<main>
+<section id="login" class="box" hidden>
+<p>ফোনের অ্যাপে দেখানো ৪ সংখ্যার পিন দিন:</p>
+<input id="pin" inputmode="numeric" maxlength="4">
+<button class="btn" id="go">প্রবেশ</button>
+<p id="err" style="color:#c62828"></p>
+</section>
+
+<section id="up" class="box" hidden>
+<div id="drop">ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন</div>
+<input type="file" id="pick" multiple hidden>
+<div id="ulist"></div>
+</section>
+
+<section id="down" class="box" hidden>
+<div id="dlist"></div>
+<p><button class="btn" id="refresh">রিফ্রেশ</button></p>
+</section>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+let pin=new URLSearchParams(location.search).get('pin')||sessionStorage.getItem('pin')||'';
+let authed=false;
+const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
+
+function show(t){
+  ['up','down'].forEach(id=>$('#'+id).hidden=(id!==t));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===t));
+}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.t));
+
+async function loadFiles(){
+  const r=await fetch('/api/files',{headers:{'X-Pin':pin}});
+  if(r.status===401){authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#login').hidden=false;return false;}
+  const d=await r.json();
+  if(!authed){authed=true;sessionStorage.setItem('pin',pin);$('#login').hidden=true;$('#nav').hidden=false;show('up');}
+  const box=$('#dlist');box.textContent='';
+  if(!d.files.length){box.textContent='ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।';return true;}
+  d.files.forEach(f=>{
+    const row=document.createElement('div');row.className='row';
+    const n=document.createElement('div');n.className='n';n.textContent=f.name+' ';
+    const s=document.createElement('small');s.textContent='('+fmt(f.size)+')';n.appendChild(s);
+    const a=document.createElement('a');a.className='btn';a.textContent='ডাউনলোড';
+    a.href='/dl/'+encodeURIComponent(f.id)+'?pin='+encodeURIComponent(pin);a.download=f.name;
+    row.append(n,a);box.appendChild(row);
+  });
+  return true;
+}
+
+$('#go').onclick=async()=>{pin=$('#pin').value.trim();const ok=await loadFiles();$('#err').textContent=ok?'':'ভুল পিন';};
+$('#refresh').onclick=loadFiles;
+setInterval(()=>{if(authed&&!$('#down').hidden)loadFiles();},3000);
+
+function sendOne(file,row){
+  return new Promise(res=>{
+    const bar=document.createElement('progress');bar.max=100;bar.value=0;
+    const st=document.createElement('small');st.textContent='...';
+    row.append(bar,st);
+    const x=new XMLHttpRequest();
+    x.open('POST','/api/upload');
+    x.setRequestHeader('X-Pin',pin);
+    x.setRequestHeader('X-File-Name',encodeURIComponent(file.name));
+    x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;bar.value=p;st.textContent=Math.round(p)+'%';}};
+    x.onload=()=>{if(x.status===200){bar.value=100;st.textContent='✔ সম্পন্ন';}else{st.textContent='✘ ব্যর্থ';}res();};
+    x.onerror=()=>{st.textContent='✘ ব্যর্থ';res();};
+    x.send(file);
+  });
+}
+async function upload(files){
+  for(const f of files){
+    const row=document.createElement('div');row.className='row';
+    const n=document.createElement('div');n.className='n';n.textContent=f.name+' ('+fmt(f.size)+')';
+    row.appendChild(n);$('#ulist').prepend(row);
+    await sendOne(f,row);
+  }
+}
+const drop=$('#drop'),pick=$('#pick');
+drop.onclick=()=>pick.click();
+pick.onchange=()=>{upload([...pick.files]);pick.value='';};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload([...e.dataTransfer.files]);};
+
+if(pin)loadFiles().then(ok=>{if(!ok)$('#login').hidden=false;}); else $('#login').hidden=false;
+</script>
+</body>
+</html>
