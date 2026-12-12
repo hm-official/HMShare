@@ -12,13 +12,18 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Size
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,25 +34,28 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,20 +69,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
@@ -82,14 +95,39 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private val Blue1 = Color(0xFF1456D6)
+private val Blue2 = Color(0xFF3AA8FF)
+private val Green = Color(0xFF22A06B)
+private val Orange = Color(0xFFF59E0B)
+private val Red = Color(0xFFE5484D)
+private val headerBrush = Brush.horizontalGradient(listOf(Blue1, Blue2))
+private val headerShape = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2196F3))) {
-                Surface(Modifier.fillMaxSize()) { Root() }
-            }
-        }
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()))
+        Lang.init(this)
+        setContent { AppTheme { Root() } }
+    }
+}
+
+@Composable
+private fun AppTheme(content: @Composable () -> Unit) {
+    val scheme = if (isSystemInDarkTheme())
+        darkColorScheme(
+            primary = Color(0xFF64B5F6), onPrimary = Color(0xFF00213A),
+            background = Color(0xFF0E1621), surface = Color(0xFF172433),
+            onBackground = Color(0xFFE6EDF6), onSurface = Color(0xFFE6EDF6),
+            surfaceVariant = Color(0xFF223246)
+        )
+    else
+        lightColorScheme(
+            primary = Color(0xFF1E6FFF), background = Color(0xFFF2F5FB),
+            surface = Color.White, surfaceVariant = Color(0xFFE6ECF8)
+        )
+    MaterialTheme(colorScheme = scheme) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
     }
 }
 
@@ -169,6 +207,76 @@ private fun fmt(b: Long): String = when {
     else -> "%.2f GB".format(b / 1073741824.0)
 }
 
+// ---------- reusable UI pieces ----------
+
+@Composable
+private fun muted() = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+
+@Composable
+private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
+    Box(
+        Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+}
+
+@Composable
+private fun TopBar(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().background(headerBrush, headerShape).statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RoundIconButton(Ic.Back, onBack)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            title, Modifier.weight(1f), color = Color.White,
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
+        )
+        trailing()
+    }
+}
+
+@Composable
+private fun FileRow(
+    name: String, size: Long, icon: ImageVector = Ic.File, tint: Color = MaterialTheme.colorScheme.primary,
+    trailing: @Composable () -> Unit = {}
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(fmt(size), style = MaterialTheme.typography.bodySmall, color = muted())
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun EmptyState(icon: ImageVector, text: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, null, tint = muted(), modifier = Modifier.size(48.dp))
+        Text(text, color = muted(), textAlign = TextAlign.Center)
+    }
+}
+
 // ---------- screens ----------
 
 @Composable
@@ -196,42 +304,113 @@ private fun Root() {
 }
 
 @Composable
-private fun BigButton(icon: String, label: String, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
+private fun ActionCard(icon: ImageVector, label: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier.shadow(4.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onClick).padding(vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Box(
-            Modifier.size(76.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+            Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(color),
             contentAlignment = Alignment.Center
-        ) { Text(icon, fontSize = 30.sp) }
-        Spacer(Modifier.height(8.dp))
-        Text(label)
+        ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+        Spacer(Modifier.height(10.dp))
+        Text(label, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun StepRow(icon: ImageVector, title: String, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = muted())
+        }
     }
 }
 
 @Composable
 private fun Home(onSend: () -> Unit, onReceive: () -> Unit, onFiles: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("HM Share", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(48.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            BigButton("📤", "পাঠান", onSend)
-            BigButton("📥", "গ্রহণ", onReceive)
-            BigButton("📁", "ফাইল", onFiles)
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(headerBrush, headerShape).statusBarsPadding()
+                .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 34.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Ic.Share, null, tint = Color.White, modifier = Modifier.size(26.dp)) }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("HM Share", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    tr("Fast & simple file sharing", "দ্রুত ও সহজ ফাইল শেয়ার"),
+                    color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))
+                    .clickable { Lang.set(ctx, if (Lang.code == "en") "bn" else "en") }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Ic.Globe, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (Lang.code == "en") "বাংলা" else "English", color = Color.White, fontSize = 13.sp)
+            }
         }
-        Spacer(Modifier.height(40.dp))
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ফোন → ফোন", fontWeight = FontWeight.Bold)
-                Text("একজন \"গ্রহণ\" চাপুন (QR আসবে), অন্যজন \"পাঠান\" → ফাইল বাছাই → পরবর্তী → QR স্ক্যান।")
-                Text("পিসি ↔ ফোন", fontWeight = FontWeight.Bold)
-                Text("ফোনে \"গ্রহণ\" চাপুন, পিসির ব্রাউজারে দেখানো ঠিকানা খুলুন।")
-                Text("দুই ডিভাইস একই Wi-Fi বা একজনের হটস্পটে থাকতে হবে।")
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ActionCard(Ic.Send, tr("Send", "পাঠান"), Blue1, Modifier.weight(1f), onSend)
+                ActionCard(Ic.Download, tr("Receive", "গ্রহণ"), Green, Modifier.weight(1f), onReceive)
+                ActionCard(Ic.Folder, tr("Files", "ফাইল"), Orange, Modifier.weight(1f), onFiles)
+            }
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surface)
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                SectionTitle(tr("How it works", "কীভাবে কাজ করে"))
+                StepRow(
+                    Ic.Phone, tr("Phone → Phone", "ফোন → ফোন"),
+                    tr(
+                        "One taps Receive and shows the QR. The other taps Send, picks files, then scans the QR.",
+                        "একজন গ্রহণ চেপে QR দেখায়। অন্যজন পাঠান চেপে ফাইল বেছে QR স্ক্যান করে।"
+                    )
+                )
+                StepRow(
+                    Ic.Monitor, tr("PC ↔ Phone", "পিসি ↔ ফোন"),
+                    tr(
+                        "Tap Receive on the phone, then open the shown address in the PC browser.",
+                        "ফোনে গ্রহণ চাপুন, পিসির ব্রাউজারে দেখানো ঠিকানা খুলুন।"
+                    )
+                )
+                StepRow(
+                    Ic.Wifi, tr("Same network", "একই নেটওয়ার্ক"),
+                    tr(
+                        "Both devices must be on the same Wi-Fi or one device's hotspot.",
+                        "দুই ডিভাইস একই Wi-Fi বা একজনের হটস্পটে থাকতে হবে।"
+                    )
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Cell(f: SharedFile, checked: Boolean, onClick: () -> Unit) {
+private fun Cell(f: SharedFile, fallback: ImageVector, checked: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val bmp by produceState<ImageBitmap?>(null, f.id) {
         value = withContext(Dispatchers.IO) {
@@ -245,24 +424,28 @@ private fun Cell(f: SharedFile, checked: Boolean, onClick: () -> Unit) {
             }
         }
     }
+    val shape = RoundedCornerShape(16.dp)
+    val primary = MaterialTheme.colorScheme.primary
     Column(Modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE8EEF5)),
+            Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .then(if (checked) Modifier.border(3.dp, primary, shape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             val b = bmp
             if (b != null) Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else Text("📄", fontSize = 28.sp)
+            else Icon(fallback, null, tint = muted(), modifier = Modifier.size(32.dp))
             if (checked) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).clip(CircleShape).background(primary),
                     contentAlignment = Alignment.Center
-                ) { Text("✓", color = Color.White, fontSize = 14.sp) }
+                ) { Icon(Ic.Check, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
             }
         }
-        Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-        Text(fmt(f.size), style = MaterialTheme.typography.labelSmall)
+        Spacer(Modifier.height(4.dp))
+        Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(fmt(f.size), fontSize = 11.sp, color = muted())
     }
 }
 
@@ -301,46 +484,85 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
                 val u = Uri.parse(b.rawValue ?: "")
                 val pin = u.getQueryParameter("pin")
                 if (u.host == null || pin == null) {
-                    msg = "ভুল QR কোড"
+                    msg = tr("Invalid QR code", "ভুল QR কোড")
                 } else {
                     val port = if (u.port > 0) u.port else 80
                     Sender.send(ctx, "http://${u.host}:$port", pin, files)
                     onDone()
                 }
             }
-            .addOnFailureListener { msg = "স্ক্যান করা যায়নি: ${it.message}" }
+            .addOnFailureListener { msg = tr("Scan failed: ${it.message}", "স্ক্যান করা যায়নি: ${it.message}") }
     }
 
+    val tabIcons = listOf(Ic.Folder, Ic.Video, Ic.Apps, Ic.Image, Ic.Music)
+    val tabNames = listOf(
+        tr("Files", "ফাইল"), tr("Videos", "ভিডিও"), tr("Apps", "অ্যাপ"), tr("Photos", "ছবি"), tr("Music", "গান")
+    )
+    val primary = MaterialTheme.colorScheme.primary
+
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-            TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
-            Text("ফাইল বাছাই", style = MaterialTheme.typography.titleLarge)
-        }
-        TabRow(selectedTabIndex = tab) {
-            listOf("ফাইল", "ভিডিও", "অ্যাপ", "ছবি", "গান").forEachIndexed { i, t ->
-                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) })
+        TopBar(tr("Select files", "ফাইল বাছাই"), onBack)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            tabNames.forEachIndexed { i, n ->
+                val sel = tab == i
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        .background(if (sel) primary.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { tab = i }.padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(tabIcons[i], null, tint = if (sel) primary else muted(), modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        n, fontSize = 11.sp, maxLines = 1, color = if (sel) primary else muted(),
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (tab == 0) {
-                Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("যেকোনো ফোল্ডার থেকে ফাইল বাছাই করুন।")
-                    Button(onClick = { docLauncher.launch(arrayOf("*/*")) }) { Text("ফাইল ব্রাউজ করুন") }
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+                ) {
+                    Icon(Ic.Folder, null, tint = primary, modifier = Modifier.size(56.dp))
+                    Text(
+                        tr("Choose files from any folder.", "যেকোনো ফোল্ডার থেকে ফাইল বাছাই করুন।"),
+                        textAlign = TextAlign.Center
+                    )
+                    Button(onClick = { docLauncher.launch(arrayOf("*/*")) }, shape = CircleShape) {
+                        Text(tr("Browse files", "ফাইল ব্রাউজ করুন"))
+                    }
                 }
             } else if (!granted && tab != 2) {
-                Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("ছবি, ভিডিও ও গান দেখতে অনুমতি দিন।")
-                    Button(onClick = { permLauncher.launch(mediaPermissions()) }) { Text("অনুমতি দিন") }
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+                ) {
+                    Icon(Ic.Lock, null, tint = primary, modifier = Modifier.size(56.dp))
+                    Text(
+                        tr("Allow access to see photos, videos and music.", "ছবি, ভিডিও ও গান দেখতে অনুমতি দিন।"),
+                        textAlign = TextAlign.Center
+                    )
+                    Button(onClick = { permLauncher.launch(mediaPermissions()) }, shape = CircleShape) {
+                        Text(tr("Allow access", "অনুমতি দিন"))
+                    }
                 }
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(items, key = { it.id }) { f ->
-                        Cell(f, selected.containsKey(f.id)) {
+                        Cell(f, tabIcons[tab], selected.containsKey(f.id)) {
                             if (selected.containsKey(f.id)) selected.remove(f.id) else selected[f.id] = f
                         }
                     }
@@ -348,12 +570,28 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
             }
         }
         if (msg.isNotEmpty()) {
-            Text(msg, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+            Text(
+                msg, color = Red, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                fontSize = 13.sp
+            )
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("নির্বাচিত (${selected.size})", Modifier.weight(1f))
-            Button(onClick = { next() }, enabled = selected.isNotEmpty()) {
-                Text(if (mode == "pc") "যোগ করুন" else "পরবর্তী")
+        val barShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+        Row(
+            Modifier.fillMaxWidth().shadow(12.dp, barShape).background(MaterialTheme.colorScheme.surface, barShape)
+                .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    tr("Selected (${selected.size})", "নির্বাচিত (${selected.size})"),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(fmt(selected.values.sumOf { it.size }), fontSize = 12.sp, color = muted())
+            }
+            Button(onClick = { next() }, enabled = selected.isNotEmpty(), shape = CircleShape) {
+                Text(if (mode == "pc") tr("Add", "যোগ করুন") else tr("Next", "পরবর্তী"))
+                Spacer(Modifier.width(8.dp))
+                Icon(Ic.Forward, null, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -383,80 +621,182 @@ private fun Receive(onBack: () -> Unit, onPickPc: () -> Unit) {
     BackHandler { stopAndBack() }
     LaunchedEffect(Unit) { if (!ShareState.running.value) begin() }
 
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { stopAndBack() }) { Text("←", fontSize = 20.sp) }
-                Text("গ্রহণ", style = MaterialTheme.typography.titleLarge)
-            }
-        }
-        if (error.isNotEmpty()) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar(tr("Receive", "গ্রহণ"), { stopAndBack() }) { RoundIconButton(Ic.Power) { stopAndBack() } }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             item {
-                Text(error, color = MaterialTheme.colorScheme.error)
-                Button(onClick = { begin() }) { Text("আবার চেষ্টা করুন") }
+                Row(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background((if (running) Green else Orange).copy(alpha = 0.15f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Ic.Wifi, null, tint = if (running) Green else Orange, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (running) tr("Ready — waiting for connection", "প্রস্তুত — সংযোগের অপেক্ষায়")
+                        else tr("Starting…", "চালু হচ্ছে…"),
+                        color = if (running) Green else Orange, fontWeight = FontWeight.SemiBold, fontSize = 13.sp
+                    )
+                }
             }
-        }
-        if (running) {
-            item {
-                val qr = remember(url, pin) { makeQr("$url/?pin=$pin") }
-                Card(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.padding(16.dp).fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Image(qr, contentDescription = null, modifier = Modifier.size(220.dp))
-                        Text("অন্য ফোন: \"পাঠান\" চেপে এই QR স্ক্যান করুন", fontWeight = FontWeight.Bold)
-                        Text("পিসি: ব্রাউজারে খুলুন", fontWeight = FontWeight.Bold)
-                        Text(url, style = MaterialTheme.typography.titleMedium)
-                        Text("পিন: $pin", style = MaterialTheme.typography.titleMedium)
+            if (error.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(error, color = Red)
+                        Button(onClick = { begin() }, shape = CircleShape) { Text(tr("Try again", "আবার চেষ্টা করুন")) }
                     }
                 }
             }
-        }
-        item {
-            OutlinedButton(onClick = onPickPc, modifier = Modifier.fillMaxWidth()) {
-                Text("পিসিকে পাঠানোর ফাইল বাছাই")
+            if (running) {
+                item {
+                    val qr = remember(url, pin, Lang.code) { makeQr("$url/?pin=$pin&lang=${Lang.code}") }
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                            .background(MaterialTheme.colorScheme.surface).padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White).padding(12.dp)) {
+                            Image(qr, contentDescription = null, modifier = Modifier.size(210.dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Ic.Scan, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                tr("Other phone: tap Send and scan this QR", "অন্য ফোন: পাঠান চেপে এই QR স্ক্যান করুন"),
+                                fontSize = 13.sp, fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Ic.Monitor, null, tint = muted(), modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(tr("PC: open in browser", "পিসি: ব্রাউজারে খুলুন"), fontSize = 12.sp, color = muted())
+                            }
+                            Text(url, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Ic.Lock, null, tint = muted(), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(tr("PIN", "পিন"), fontSize = 12.sp, color = muted())
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    pin, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                                    letterSpacing = 6.sp, color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
             }
-        }
-        items(shared, key = { it.id }) { f ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${f.name} (${fmt(f.size)})", Modifier.weight(1f))
-                TextButton(onClick = { ShareState.removeShared(f.id) }) { Text("সরান") }
+            item {
+                OutlinedButton(onClick = onPickPc, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Icon(Ic.Monitor, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr("Choose files for PC", "পিসিকে পাঠানোর ফাইল বাছাই"))
+                }
             }
+            items(shared, key = { it.id }) { f ->
+                FileRow(f.name, f.size, Ic.Send, Blue1) {
+                    RoundTinyClose { ShareState.removeShared(f.id) }
+                }
+            }
+            item { SectionTitle(tr("Received files (Download/HMShare)", "পাওয়া ফাইল (Download/HMShare)")) }
+            if (received.isEmpty()) {
+                item { EmptyState(Ic.Download, tr("Nothing received yet", "এখনো কিছু পাওয়া যায়নি")) }
+            }
+            items(received) { f -> FileRow(f.name, f.size, Ic.Check, Green) }
         }
-        item { Text("পাওয়া ফাইল (Download/HMShare)", fontWeight = FontWeight.Bold) }
-        items(received) { f -> Text("✔ ${f.name} (${fmt(f.size)})") }
     }
+}
+
+@Composable
+private fun RoundTinyClose(onClick: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).background(Red.copy(alpha = 0.12f)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(Ic.Close, null, tint = Red, modifier = Modifier.size(18.dp)) }
 }
 
 @Composable
 private fun TransferScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val list by ShareState.transfers.collectAsState()
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
-                Text("পাঠানো হচ্ছে", style = MaterialTheme.typography.titleLarge)
-            }
-        }
-        items(list, key = { it.id }) { t ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${t.name} (${fmt(t.size)})", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                LinearProgressIndicator(
-                    progress = { if (t.size > 0) (t.sent.toFloat() / t.size).coerceIn(0f, 1f) else 0f },
-                    modifier = Modifier.fillMaxWidth()
-                )
+    Column(Modifier.fillMaxSize()) {
+        TopBar(tr("Sending", "পাঠানো হচ্ছে"), onBack)
+        LazyColumn(
+            Modifier.weight(1f).navigationBarsPadding(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                val done = list.count { it.status == "done" }
                 Text(
-                    when (t.status) {
-                        "waiting" -> "অপেক্ষায়"
-                        "sending" -> "পাঠানো হচ্ছে..."
-                        "done" -> "✔ সম্পন্ন"
-                        else -> "✘ ব্যর্থ (একই নেটওয়ার্কে আছেন কি না দেখুন)"
-                    },
-                    style = MaterialTheme.typography.bodySmall
+                    tr("Done: $done / ${list.size}", "সম্পন্ন: $done / ${list.size}"),
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary
                 )
+            }
+            items(list, key = { it.id }) { t ->
+                val target = if (t.size > 0) (t.sent.toFloat() / t.size).coerceIn(0f, 1f) else 0f
+                val p by animateFloatAsState(target, label = "progress")
+                val statusColor = when (t.status) {
+                    "done" -> Green
+                    "failed" -> Red
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surface).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(statusColor.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                when (t.status) {
+                                    "done" -> Ic.Check
+                                    "failed" -> Ic.Close
+                                    else -> Ic.Send
+                                },
+                                null, tint = statusColor, modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                            Text(fmt(t.size), style = MaterialTheme.typography.bodySmall, color = muted())
+                        }
+                        Text("${(p * 100).toInt()}%", fontWeight = FontWeight.Bold, color = statusColor)
+                    }
+                    LinearProgressIndicator(
+                        progress = { p },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        color = statusColor,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    Text(
+                        when (t.status) {
+                            "waiting" -> tr("Waiting", "অপেক্ষায়")
+                            "sending" -> tr("Sending...", "পাঠানো হচ্ছে...")
+                            "done" -> tr("✔ Done", "✔ সম্পন্ন")
+                            else -> tr(
+                                "✘ Failed (check that both devices are on the same network)",
+                                "✘ ব্যর্থ (একই নেটওয়ার্কে আছেন কি না দেখুন)"
+                            )
+                        },
+                        fontSize = 12.sp, color = statusColor
+                    )
+                }
             }
         }
     }
@@ -466,14 +806,26 @@ private fun TransferScreen(onBack: () -> Unit) {
 private fun FilesScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val received by ShareState.received.collectAsState()
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
-                Text("পাওয়া ফাইল", style = MaterialTheme.typography.titleLarge)
+    Column(Modifier.fillMaxSize()) {
+        TopBar(tr("Received files", "পাওয়া ফাইল"), onBack)
+        LazyColumn(
+            Modifier.weight(1f).navigationBarsPadding(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                Text(
+                    tr(
+                        "All files are saved in the phone's Download/HMShare folder.",
+                        "সব ফাইল ফোনের Download/HMShare ফোল্ডারে জমা হয়।"
+                    ),
+                    color = muted(), fontSize = 13.sp
+                )
             }
-            Text("সব ফাইল ফোনের Download/HMShare ফোল্ডারে জমা হয়।")
+            if (received.isEmpty()) {
+                item { EmptyState(Ic.Folder, tr("No files yet", "এখনো কোনো ফাইল নেই")) }
+            }
+            items(received) { f -> FileRow(f.name, f.size, Ic.Check, Green) }
         }
-        items(received) { f -> Text("✔ ${f.name} (${fmt(f.size)})") }
     }
 }

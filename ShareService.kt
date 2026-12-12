@@ -42,10 +42,10 @@ class ShareService : Service() {
         )
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("HM Share চালু আছে")
-            .setContentText("পিসি থেকে ফাইল আদান-প্রদান করা যাবে")
+            .setContentTitle(tr("HM Share is running", "HM Share চালু আছে"))
+            .setContentText(tr("Files can be exchanged with a PC or another phone", "পিসি থেকে ফাইল আদান-প্রদান করা যাবে"))
             .setOngoing(true)
-            .addAction(0, "বন্ধ করুন", stop)
+            .addAction(0, tr("Stop", "বন্ধ করুন"), stop)
             .build()
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
@@ -53,7 +53,7 @@ class ShareService : Service() {
     private fun startServer(): Boolean {
         val ip = ShareState.localIp()
         if (ip == null) {
-            ShareState.error.value = "Wi-Fi বা হটস্পটে যুক্ত নন। আগে যুক্ত হয়ে আবার চেষ্টা করুন।"
+            ShareState.error.value = tr("Not connected to Wi-Fi or a hotspot. Connect first and try again.", "Wi-Fi বা হটস্পটে যুক্ত নন। আগে যুক্ত হয়ে আবার চেষ্টা করুন।")
             return false
         }
         for (port in 8080..8090) {
@@ -72,7 +72,7 @@ class ShareService : Service() {
             } catch (_: IOException) {
             }
         }
-        ShareState.error.value = "সার্ভার চালু করা গেল না (পোর্ট ব্যস্ত)।"
+        ShareState.error.value = tr("Could not start the server (port busy).", "সার্ভার চালু করা গেল না (পোর্ট ব্যস্ত)।")
         return false
     }
 

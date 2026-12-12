@@ -1,111 +1,177 @@
 <!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HM Share</title>
 <style>
+:root{--bg:#f2f5fb;--card:#fff;--text:#16202e;--muted:#6b7a90;--line:#e6ecf5;--primary:#1e6fff;--ok:#22a06b;--err:#e5484d;--soft:#eaf1ff}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1621;--card:#172433;--text:#e6edf6;--muted:#93a3b8;--line:#223246;--primary:#64b5f6;--soft:#1b2c42}}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,sans-serif;background:#f4f7fb;color:#18222d}
-header{background:#1e88e5;color:#fff;padding:14px 20px}
-h1{margin:0 0 10px;font-size:22px}
-.tab{background:#ffffff33;color:#fff;border:0;border-radius:8px;padding:8px 16px;margin-right:8px;font-size:15px;cursor:pointer}
-.tab.active{background:#fff;color:#1e88e5;font-weight:700}
-main{max-width:720px;margin:20px auto;padding:0 16px}
-.box{background:#fff;border-radius:12px;padding:20px;box-shadow:0 1px 4px #0001}
-#drop{border:2px dashed #90caf9;border-radius:12px;padding:40px 10px;text-align:center;cursor:pointer;color:#1e88e5}
-#drop.over{background:#e3f2fd}
-.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #eee}
-.row .n{flex:1;word-break:break-all}
-.row small{color:#667}
-progress{width:120px}
-a.btn,button.btn{background:#1e88e5;color:#fff;border:0;border-radius:8px;padding:8px 14px;text-decoration:none;cursor:pointer;font-size:14px}
-input{padding:10px;font-size:18px;border:1px solid #bbb;border-radius:8px;width:140px}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{background:linear-gradient(90deg,#1456d6,#3aa8ff);color:#fff;padding:18px 20px 26px;border-radius:0 0 30px 30px}
+.wrap{max-width:760px;margin:0 auto}
+.top{display:flex;align-items:center;gap:12px}
+.logo{width:46px;height:46px;border-radius:50%;background:#ffffff33;display:grid;place-items:center}
+.top h1{margin:0;font-size:22px;flex:1}
+#lg{display:flex;align-items:center;gap:6px;background:#ffffff33;color:#fff;border:0;border-radius:999px;padding:8px 14px;cursor:pointer;font-size:14px}
+#lg svg{width:18px;height:18px}
+nav{display:flex;gap:8px;margin-top:18px;background:#ffffff26;border-radius:16px;padding:5px}
+.tab{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;background:transparent;color:#fff;border:0;border-radius:12px;padding:11px 10px;font-size:15px;cursor:pointer}
+.tab.active{background:#fff;color:#1456d6;font-weight:700}
+main{max-width:760px;margin:20px auto 40px;padding:0 16px}
+.box{background:var(--card);border-radius:24px;padding:22px;box-shadow:0 4px 18px #0000000f}
+#drop{border:2px dashed var(--primary);border-radius:20px;padding:42px 12px;text-align:center;cursor:pointer;color:var(--primary);background:var(--soft);transition:.15s}
+#drop svg{width:44px;height:44px;display:block;margin:0 auto 10px}
+#drop.over{transform:scale(1.015)}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.ico{width:42px;height:42px;border-radius:12px;background:var(--soft);color:var(--primary);display:grid;place-items:center;flex:none}
+.ico.ok{background:#22a06b22;color:var(--ok)}
+.ico.err{background:#e5484d22;color:var(--err)}
+.n{flex:1;min-width:0;word-break:break-all}
+.n small{display:block;color:var(--muted);margin-top:2px}
+progress{width:110px;height:8px;border-radius:4px;overflow:hidden;accent-color:var(--primary)}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:#fff;border:0;border-radius:999px;padding:10px 18px;text-decoration:none;cursor:pointer;font-size:14px;font-weight:600}
+.btn svg{width:18px;height:18px}
+.btn.light{background:var(--soft);color:var(--primary)}
+input{padding:12px 14px;font-size:22px;letter-spacing:8px;text-align:center;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:14px;width:160px}
+.empty{text-align:center;color:var(--muted);padding:34px 10px}
+.empty svg{width:44px;height:44px;display:block;margin:0 auto 10px}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<header>
+<header><div class="wrap">
+<div class="top">
+<div class="logo"><svg viewBox="0 0 24 24"><path d="M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M8.59 13.51l6.83 3.98 M15.41 6.51l-6.82 3.98"/></svg></div>
 <h1>HM Share</h1>
+<button id="lg" type="button"><svg viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span id="lgt"></span></button>
+</div>
 <nav id="nav" hidden>
-<button class="tab active" data-t="up">ফোনে পাঠান</button>
-<button class="tab" data-t="down">ফোন থেকে নিন</button>
+<button class="tab active" data-t="up"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12"/></svg><span data-i="send"></span></button>
+<button class="tab" data-t="down"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3"/></svg><span data-i="get"></span></button>
 </nav>
-</header>
+</div></header>
+
 <main>
-<section id="login" class="box" hidden>
-<p>ফোনের অ্যাপে দেখানো ৪ সংখ্যার পিন দিন:</p>
-<input id="pin" inputmode="numeric" maxlength="4">
-<button class="btn" id="go">প্রবেশ</button>
-<p id="err" style="color:#c62828"></p>
+<section id="login" class="box" hidden style="text-align:center">
+<p data-i="pinq"></p>
+<input id="pin" inputmode="numeric" maxlength="4" autocomplete="off">
+<p><button class="btn" id="go"><svg viewBox="0 0 24 24"><path d="M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z M7 11V7a5 5 0 0 1 10 0v4"/></svg><span data-i="enter"></span></button></p>
+<p id="err" style="color:var(--err)"></p>
 </section>
 
 <section id="up" class="box" hidden>
-<div id="drop">ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন</div>
+<div id="drop"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12"/></svg><span data-i="drop"></span></div>
 <input type="file" id="pick" multiple hidden>
 <div id="ulist"></div>
 </section>
 
 <section id="down" class="box" hidden>
 <div id="dlist"></div>
-<p><button class="btn" id="refresh">রিফ্রেশ</button></p>
+<p style="margin:16px 0 0"><button class="btn light" id="refresh"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7 M21 3v6h-6"/></svg><span data-i="refresh"></span></button></p>
 </section>
 </main>
 
 <script>
 const $=s=>document.querySelector(s);
-let pin=new URLSearchParams(location.search).get('pin')||sessionStorage.getItem('pin')||'';
+const SV={
+ file:'<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6"/></svg>',
+ check:'<svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>',
+ close:'<svg viewBox="0 0 24 24"><path d="M18 6L6 18 M6 6l12 12"/></svg>',
+ down:'<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3"/></svg>',
+ phone:'<svg viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 18h.01"/></svg>'
+};
+const I={
+ en:{send:'Send to phone',get:'Get from phone',pinq:'Enter the 4-digit PIN shown in the phone app:',enter:'Enter',wrong:'Wrong PIN',drop:'Drag files here or click to choose',refresh:'Refresh',none:'No files have been shared from the phone yet.',dl:'Download',done:'Done',fail:'Failed'},
+ bn:{send:'ফোনে পাঠান',get:'ফোন থেকে নিন',pinq:'ফোনের অ্যাপে দেখানো ৪ সংখ্যার পিন দিন:',enter:'প্রবেশ',wrong:'ভুল পিন',drop:'ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন',refresh:'রিফ্রেশ',none:'ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।',dl:'ডাউনলোড',done:'সম্পন্ন',fail:'ব্যর্থ'}
+};
+const qs=new URLSearchParams(location.search);
+let lang=qs.get('lang');
+if(!lang){try{lang=localStorage.getItem('lang')}catch(e){}}
+if(!I[lang])lang='en';
+const t=k=>I[lang][k];
+let pin=qs.get('pin');
+if(!pin){try{pin=sessionStorage.getItem('pin')}catch(e){}}
+pin=pin||'';
 let authed=false;
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
 
-function show(t){
-  ['up','down'].forEach(id=>$('#'+id).hidden=(id!==t));
-  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===t));
+function applyLang(){
+  document.documentElement.lang=lang;
+  document.querySelectorAll('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));
+  $('#lgt').textContent=lang==='en'?'বাংলা':'English';
+}
+$('#lg').onclick=()=>{
+  lang=lang==='en'?'bn':'en';
+  try{localStorage.setItem('lang',lang)}catch(e){}
+  applyLang();
+  if(authed)loadFiles();
+};
+
+function show(v){
+  ['up','down'].forEach(id=>$('#'+id).hidden=(id!==v));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===v));
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>show(b.dataset.t));
+
+function mkRow(iconSvg,cls,name,size){
+  const row=document.createElement('div');row.className='row';
+  const ic=document.createElement('div');ic.className='ico '+cls;ic.innerHTML=iconSvg;
+  const n=document.createElement('div');n.className='n';
+  n.appendChild(document.createTextNode(name));
+  const s=document.createElement('small');s.textContent=fmt(size);n.appendChild(s);
+  row.append(ic,n);
+  return row;
+}
 
 async function loadFiles(){
   const r=await fetch('/api/files',{headers:{'X-Pin':pin}});
   if(r.status===401){authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#login').hidden=false;return false;}
   const d=await r.json();
-  if(!authed){authed=true;sessionStorage.setItem('pin',pin);$('#login').hidden=true;$('#nav').hidden=false;show('up');}
+  if(!authed){authed=true;try{sessionStorage.setItem('pin',pin)}catch(e){}$('#login').hidden=true;$('#nav').hidden=false;show('up');}
   const box=$('#dlist');box.textContent='';
-  if(!d.files.length){box.textContent='ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।';return true;}
+  if(!d.files.length){
+    const e=document.createElement('div');e.className='empty';e.innerHTML=SV.phone;
+    e.appendChild(document.createTextNode(t('none')));box.appendChild(e);return true;
+  }
   d.files.forEach(f=>{
-    const row=document.createElement('div');row.className='row';
-    const n=document.createElement('div');n.className='n';n.textContent=f.name+' ';
-    const s=document.createElement('small');s.textContent='('+fmt(f.size)+')';n.appendChild(s);
-    const a=document.createElement('a');a.className='btn';a.textContent='ডাউনলোড';
+    const row=mkRow(SV.file,'',f.name,f.size);
+    const a=document.createElement('a');a.className='btn';a.innerHTML=SV.down;
+    a.appendChild(document.createTextNode(t('dl')));
     a.href='/dl/'+encodeURIComponent(f.id)+'?pin='+encodeURIComponent(pin);a.download=f.name;
-    row.append(n,a);box.appendChild(row);
+    row.appendChild(a);box.appendChild(row);
   });
   return true;
 }
 
-$('#go').onclick=async()=>{pin=$('#pin').value.trim();const ok=await loadFiles();$('#err').textContent=ok?'':'ভুল পিন';};
+$('#go').onclick=async()=>{pin=$('#pin').value.trim();const ok=await loadFiles();$('#err').textContent=ok?'':t('wrong');};
 $('#refresh').onclick=loadFiles;
 setInterval(()=>{if(authed&&!$('#down').hidden)loadFiles();},3000);
 
 function sendOne(file,row){
   return new Promise(res=>{
+    const ic=row.querySelector('.ico');
     const bar=document.createElement('progress');bar.max=100;bar.value=0;
-    const st=document.createElement('small');st.textContent='...';
-    row.append(bar,st);
+    const st=document.createElement('small');st.textContent='0%';
+    row.insertBefore(bar,null);row.querySelector('.n').appendChild(st);
     const x=new XMLHttpRequest();
     x.open('POST','/api/upload');
     x.setRequestHeader('X-Pin',pin);
     x.setRequestHeader('X-File-Name',encodeURIComponent(file.name));
     x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;bar.value=p;st.textContent=Math.round(p)+'%';}};
-    x.onload=()=>{if(x.status===200){bar.value=100;st.textContent='✔ সম্পন্ন';}else{st.textContent='✘ ব্যর্থ';}res();};
-    x.onerror=()=>{st.textContent='✘ ব্যর্থ';res();};
+    const fin=(ok)=>{bar.remove();ic.className='ico '+(ok?'ok':'err');ic.innerHTML=ok?SV.check:SV.close;st.textContent=ok?t('done'):t('fail');res();};
+    x.onload=()=>fin(x.status===200);
+    x.onerror=()=>fin(false);
     x.send(file);
   });
 }
 async function upload(files){
   for(const f of files){
-    const row=document.createElement('div');row.className='row';
-    const n=document.createElement('div');n.className='n';n.textContent=f.name+' ('+fmt(f.size)+')';
-    row.appendChild(n);$('#ulist').prepend(row);
+    const row=mkRow(SV.file,'',f.name,f.size);
+    $('#ulist').prepend(row);
     await sendOne(f,row);
   }
 }
@@ -116,6 +182,7 @@ drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload([...e.dataTransfer.files]);};
 
+applyLang();
 if(pin)loadFiles().then(ok=>{if(!ok)$('#login').hidden=false;}); else $('#login').hidden=false;
 </script>
 </body>
