@@ -36,6 +36,8 @@ progress{width:110px;height:8px;border-radius:4px;overflow:hidden;accent-color:v
 .btn{display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:#fff;border:0;border-radius:999px;padding:10px 18px;text-decoration:none;cursor:pointer;font-size:14px;font-weight:600}
 .btn svg{width:18px;height:18px}
 .btn.light{background:var(--soft);color:var(--primary)}
+.ico{position:relative;overflow:hidden}
+.ico img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 textarea{width:100%;min-height:110px;padding:12px;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:14px;resize:vertical;font-family:inherit}
 .tbox{white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;min-height:60px;margin-bottom:12px}
 input{padding:12px 14px;font-size:22px;letter-spacing:8px;text-align:center;border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:14px;width:160px}
@@ -69,6 +71,8 @@ input{padding:12px 14px;font-size:22px;letter-spacing:8px;text-align:center;bord
 <section id="up" class="box" hidden>
 <div id="drop"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12"/></svg><span data-i="drop"></span></div>
 <input type="file" id="pick" multiple hidden>
+<input type="file" id="pickdir" webkitdirectory multiple hidden>
+<p style="margin:14px 0 0;text-align:center"><button class="btn light" id="dirbtn"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span data-i="dir"></span></button></p>
 <div id="ulist"></div>
 </section>
 
@@ -96,8 +100,8 @@ const SV={
  phone:'<svg viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M12 18h.01"/></svg>'
 };
 const I={
- en:{send:'Send to phone',get:'Get from phone',pinq:'Enter the PIN shown in the phone app:',enter:'Enter',wrong:'Wrong PIN',drop:'Drag files here or click to choose',refresh:'Refresh',none:'No files have been shared from the phone yet.',dl:'Download',done:'Done',fail:'Failed',wait:'Waiting for approval on the phone...',denied:'Denied on the phone',locked:'Too many wrong PINs. Wait 1 minute.',zip:'Download all (ZIP)',txt:'Text',tsend:'Send to phone',tph:'Type or paste text here...',tfrom:'Text from phone',tcopy:'Copy',tcopied:'Copied',tempty:'No text shared from the phone yet.',tsent:'Sent'},
- bn:{send:'ফোনে পাঠান',get:'ফোন থেকে নিন',pinq:'ফোনের অ্যাপে দেখানো পিন দিন:',enter:'প্রবেশ',wrong:'ভুল পিন',drop:'ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন',refresh:'রিফ্রেশ',none:'ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।',dl:'ডাউনলোড',done:'সম্পন্ন',fail:'ব্যর্থ',wait:'ফোনে অনুমতির অপেক্ষায়...',denied:'ফোনে বাতিল করা হয়েছে',locked:'অনেকবার ভুল পিন। ১ মিনিট অপেক্ষা করুন।',zip:'সব ডাউনলোড (ZIP)',txt:'লেখা',tsend:'ফোনে পাঠান',tph:'এখানে লিখুন বা পেস্ট করুন...',tfrom:'ফোন থেকে আসা লেখা',tcopy:'কপি',tcopied:'কপি হয়েছে',tempty:'ফোন থেকে এখনো কোনো লেখা শেয়ার করা হয়নি।',tsent:'পাঠানো হয়েছে'}
+ en:{send:'Send to phone',get:'Get from phone',pinq:'Enter the PIN shown in the phone app:',enter:'Enter',wrong:'Wrong PIN',drop:'Drag files here or click to choose',refresh:'Refresh',none:'No files have been shared from the phone yet.',dl:'Download',done:'Done',fail:'Failed',wait:'Waiting for approval on the phone...',denied:'Denied on the phone',locked:'Too many wrong PINs. Wait 1 minute.',zip:'Download all (ZIP)',txt:'Text',tsend:'Send to phone',tph:'Type or paste text here...',tfrom:'Text from phone',tcopy:'Copy',tcopied:'Copied',tempty:'No text shared from the phone yet.',tsent:'Sent',dir:'Choose folder',retry:'Connection lost, resuming...'},
+ bn:{send:'ফোনে পাঠান',get:'ফোন থেকে নিন',pinq:'ফোনের অ্যাপে দেখানো পিন দিন:',enter:'প্রবেশ',wrong:'ভুল পিন',drop:'ফাইল এখানে টেনে আনুন বা ক্লিক করে বাছাই করুন',refresh:'রিফ্রেশ',none:'ফোন থেকে এখনো কোনো ফাইল শেয়ার করা হয়নি।',dl:'ডাউনলোড',done:'সম্পন্ন',fail:'ব্যর্থ',wait:'ফোনে অনুমতির অপেক্ষায়...',denied:'ফোনে বাতিল করা হয়েছে',locked:'অনেকবার ভুল পিন। ১ মিনিট অপেক্ষা করুন।',zip:'সব ডাউনলোড (ZIP)',txt:'লেখা',tsend:'ফোনে পাঠান',tph:'এখানে লিখুন বা পেস্ট করুন...',tfrom:'ফোন থেকে আসা লেখা',tcopy:'কপি',tcopied:'কপি হয়েছে',tempty:'ফোন থেকে এখনো কোনো লেখা শেয়ার করা হয়নি।',tsent:'পাঠানো হয়েছে',dir:'ফোল্ডার বাছাই করুন',retry:'সংযোগ ছিঁড়ে গেছে, আবার শুরু হচ্ছে...'}
 };
 const qs=new URLSearchParams(location.search);
 let lang=qs.get('lang');
@@ -109,6 +113,7 @@ if(!pin){try{pin=sessionStorage.getItem('pin')}catch(e){}}
 pin=pin||'';
 let authed=false;
 let locked=false;
+let lastSig='';
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
 
 function applyLang(){
@@ -145,16 +150,29 @@ function mkRow(iconSvg,cls,name,size){
 async function loadFiles(){
   const r=await fetch('/api/files',{headers:{'X-Pin':pin}});
   locked=(r.status===429);
-  if(r.status===401||locked){authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#txt').hidden=true;$('#login').hidden=false;return false;}
+  if(r.status===401||locked){lastSig='';authed=false;$('#nav').hidden=true;$('#up').hidden=true;$('#down').hidden=true;$('#txt').hidden=true;$('#login').hidden=false;return false;}
   const d=await r.json();
   if(!authed){authed=true;try{sessionStorage.setItem('pin',pin)}catch(e){}$('#login').hidden=true;$('#nav').hidden=false;show('up');}
+  const sig=lang+JSON.stringify(d.files.map(f=>[f.id,f.name,f.size,f.rel]));
+  if(sig===lastSig)return true;
+  lastSig=sig;
   const box=$('#dlist');box.textContent='';
   if(!d.files.length){
     const e=document.createElement('div');e.className='empty';e.innerHTML=SV.phone;
     e.appendChild(document.createTextNode(t('none')));box.appendChild(e);return true;
   }
   d.files.forEach(f=>{
-    const row=mkRow(SV.file,'',f.name,f.size);
+    const row=mkRow(SV.file,'',(f.rel?f.rel+'/':'')+f.name,f.size);
+    const ext=(f.name.split('.').pop()||'').toLowerCase();
+    if(['jpg','jpeg','png','gif','webp','bmp','heic','mp4','mkv','webm','mov','3gp','avi'].includes(ext)){
+      const ic=row.querySelector('.ico');
+      const im=document.createElement('img');
+      im.loading='lazy';im.alt='';
+      im.src='/thumb/'+encodeURIComponent(f.id)+'?pin='+encodeURIComponent(pin);
+      im.onerror=()=>im.remove();
+      ic.appendChild(im);ic.style.cursor='pointer';
+      ic.onclick=()=>window.open('/dl/'+encodeURIComponent(f.id)+'?pin='+encodeURIComponent(pin)+'&inline=1','_blank');
+    }
     const a=document.createElement('a');a.className='btn';a.innerHTML=SV.down;
     a.appendChild(document.createTextNode(t('dl')));
     a.href='/dl/'+encodeURIComponent(f.id)+'?pin='+encodeURIComponent(pin);a.download=f.name;
@@ -169,7 +187,7 @@ async function loadFiles(){
 }
 
 $('#go').onclick=async()=>{pin=$('#pin').value.trim();const ok=await loadFiles();$('#err').textContent=ok?'':(locked?t('locked'):t('wrong'));};
-$('#refresh').onclick=loadFiles;
+$('#refresh').onclick=()=>{lastSig='';loadFiles();};
 setInterval(()=>{if(authed&&!$('#down').hidden)loadFiles();if(authed&&!$('#txt').hidden)loadText();},3000);
 
 let phoneText='';
@@ -205,36 +223,87 @@ $('#ts').onclick=async()=>{
   }catch(e){st.textContent=t('fail');}
 };
 
-function sendOne(file,row){
+function uid(item){
+  const f=item.f,s=item.rel+'/'+f.name+'|'+f.size+'|'+f.lastModified;
+  let h=2166136261;
+  for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}
+  return 'w'+(h>>>0).toString(16)+f.size.toString(16);
+}
+function sendOne(item,row){
+  const file=item.f,id=uid(item);
   return new Promise(res=>{
     const ic=row.querySelector('.ico');
     const bar=document.createElement('progress');bar.max=100;bar.value=0;
     const st=document.createElement('small');st.textContent=t('wait');
     row.insertBefore(bar,null);row.querySelector('.n').appendChild(st);
-    const x=new XMLHttpRequest();
-    x.open('POST','/api/upload');
-    x.setRequestHeader('X-Pin',pin);
-    x.setRequestHeader('X-File-Name',encodeURIComponent(file.name));
-    x.upload.onprogress=e=>{if(e.lengthComputable){const p=e.loaded/e.total*100;bar.value=p;st.textContent=Math.round(p)+'%';}};
     const fin=(ok,msg)=>{bar.remove();ic.className='ico '+(ok?'ok':'err');ic.innerHTML=ok?SV.check:SV.close;st.textContent=ok?t('done'):(msg||t('fail'));res();};
-    x.onload=()=>fin(x.status===200,x.status===403?t('denied'):x.status===429?t('locked'):null);
-    x.onerror=()=>fin(false);
-    x.send(file);
+    let tries=0;
+    const attempt=async()=>{
+      let off=0;
+      try{const r=await fetch('/api/offset?id='+id,{headers:{'X-Pin':pin}});if(r.ok)off=(await r.json()).offset||0;}catch(e){}
+      if(off>file.size)off=0;
+      const x=new XMLHttpRequest();
+      x.open('POST','/api/upload');
+      x.setRequestHeader('X-Pin',pin);
+      x.setRequestHeader('X-File-Name',encodeURIComponent(file.name));
+      x.setRequestHeader('X-Rel-Path',encodeURIComponent(item.rel));
+      x.setRequestHeader('X-Upload-Id',id);
+      x.setRequestHeader('X-Offset',String(off));
+      x.setRequestHeader('X-Total',String(file.size));
+      x.upload.onprogress=e=>{if(e.lengthComputable&&file.size){const p=(off+e.loaded)/file.size*100;bar.value=p;st.textContent=Math.round(p)+'%';}};
+      x.onload=()=>{
+        if(x.status===200)fin(true);
+        else if(x.status===409&&tries++<3)attempt();
+        else fin(false,x.status===403?t('denied'):x.status===429?t('locked'):null);
+      };
+      x.onerror=()=>{
+        if(tries++<8){st.textContent=t('retry');setTimeout(attempt,2000);}
+        else fin(false);
+      };
+      x.send(file.slice(off));
+    };
+    attempt();
   });
 }
-async function upload(files){
-  for(const f of files){
-    const row=mkRow(SV.file,'',f.name,f.size);
+async function upload(items){
+  for(const it of items){
+    const row=mkRow(SV.file,'',(it.rel?it.rel+'/':'')+it.f.name,it.f.size);
     $('#ulist').prepend(row);
-    await sendOne(f,row);
+    await sendOne(it,row);
+  }
+}
+async function walkEntry(entry,path,out){
+  if(entry.isFile){
+    await new Promise(r=>entry.file(f=>{out.push({f,rel:path});r();},r));
+  }else if(entry.isDirectory){
+    const rd=entry.createReader();
+    const sub=path?path+'/'+entry.name:entry.name;
+    while(true){
+      const list=await new Promise(r=>rd.readEntries(r,()=>r([])));
+      if(!list.length)break;
+      for(const e of list)await walkEntry(e,sub,out);
+    }
   }
 }
 const drop=$('#drop'),pick=$('#pick');
 drop.onclick=()=>pick.click();
-pick.onchange=()=>{upload([...pick.files]);pick.value='';};
+pick.onchange=()=>{upload([...pick.files].map(f=>({f,rel:''})));pick.value='';};
+const pickdir=$('#pickdir');
+$('#dirbtn').onclick=()=>pickdir.click();
+pickdir.onchange=()=>{
+  upload([...pickdir.files].map(f=>({f,rel:(f.webkitRelativePath||'').split('/').slice(0,-1).join('/')})));
+  pickdir.value='';
+};
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
 drop.ondragleave=()=>drop.classList.remove('over');
-drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');upload([...e.dataTransfer.files]);};
+drop.ondrop=async e=>{
+  e.preventDefault();drop.classList.remove('over');
+  const out=[];
+  const ents=[...(e.dataTransfer.items||[])].map(i=>i.webkitGetAsEntry?i.webkitGetAsEntry():null).filter(Boolean);
+  if(ents.length){for(const en of ents)await walkEntry(en,'',out);}
+  else [...e.dataTransfer.files].forEach(f=>out.push({f,rel:''}));
+  upload(out);
+};
 
 applyLang();
 if(pin)loadFiles().then(ok=>{if(!ok)$('#login').hidden=false;}); else $('#login').hidden=false;

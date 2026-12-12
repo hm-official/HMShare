@@ -13,7 +13,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
 
-data class SharedFile(val id: String, val name: String, val uri: Uri, val size: Long)
+data class SharedFile(val id: String, val name: String, val uri: Uri, val size: Long, val rel: String = "")
 data class ReceivedFile(val name: String, val size: Long)
 data class Transfer(val id: String, val name: String, val size: Long, val sent: Long, val status: String)
 
@@ -22,7 +22,7 @@ class TouchStream(inner: java.io.InputStream) : java.io.FilterInputStream(inner)
     override fun read(b: ByteArray, off: Int, len: Int): Int { ShareState.touch(); return super.read(b, off, len) }
 }
 
-data class HistoryItem(val name: String, val size: Long, val dir: String, val time: Long, val ok: Boolean)
+data class HistoryItem(val name: String, val size: Long, val dir: String, val time: Long, val ok: Boolean, val uri: String = "")
 
 object ShareState {
     val running = MutableStateFlow(false)
@@ -69,7 +69,7 @@ object ShareState {
             val a = JSONArray(raw)
             (0 until a.length()).map {
                 val o = a.getJSONObject(it)
-                HistoryItem(o.getString("n"), o.getLong("s"), o.getString("d"), o.getLong("t"), o.getBoolean("k"))
+                HistoryItem(o.getString("n"), o.getLong("s"), o.getString("d"), o.getLong("t"), o.getBoolean("k"), o.optString("u", ""))
             }
         } catch (_: Exception) {
             emptyList()
@@ -90,7 +90,7 @@ object ShareState {
 
     private fun saveHistory(ctx: Context, list: List<HistoryItem>) {
         val a = JSONArray()
-        list.forEach { a.put(JSONObject().put("n", it.name).put("s", it.size).put("d", it.dir).put("t", it.time).put("k", it.ok)) }
+        list.forEach { a.put(JSONObject().put("n", it.name).put("s", it.size).put("d", it.dir).put("t", it.time).put("k", it.ok).put("u", it.uri)) }
         ctx.getSharedPreferences("hm", Context.MODE_PRIVATE).edit().putString("history", a.toString()).apply()
     }
 
@@ -106,6 +106,24 @@ object ShareState {
                 SharedFile("d" + UUID.randomUUID().toString().take(8), c.getString(0) ?: "file", u, c.getLong(1))
             else null
         }
+    }
+
+    /** All files inside a folder picked with the system folder picker, keeping sub-folder names. */
+    fun listTree(ctx: Context, tree: Uri): List<SharedFile> {
+        val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(ctx, tree) ?: return emptyList()
+        val out = mutableListOf<SharedFile>()
+        fun walk(d: androidx.documentfile.provider.DocumentFile, rel: String) {
+            for (c in d.listFiles()) {
+                val n = c.name ?: continue
+                if (c.isDirectory) {
+                    if (out.size < 5000) walk(c, if (rel.isEmpty()) n else "$rel/$n")
+                } else if (c.isFile) {
+                    out += SharedFile("d" + UUID.randomUUID().toString().take(8), n, c.uri, c.length(), rel)
+                }
+            }
+        }
+        walk(root, root.name ?: "folder")
+        return out
     }
 
     fun addShared(ctx: Context, uris: List<Uri>) {

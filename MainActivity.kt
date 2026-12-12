@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
@@ -255,17 +256,22 @@ private fun TopBar(title: String, onBack: () -> Unit, trailing: @Composable () -
 @Composable
 private fun FileRow(
     name: String, size: Long, icon: ImageVector = Ic.File, tint: Color = MaterialTheme.colorScheme.primary,
+    thumb: ImageBitmap? = null, onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit = {}
 ) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surface)
+            .let { if (onClick != null) it.clickable { onClick() } else it }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp)) }
+                ) {
+            if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -484,6 +490,20 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
     val docLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         ShareState.resolve(ctx, uris).forEach { selected[it.id] = it }
     }
+    val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) {
+            try {
+                ctx.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+            }
+            msg = tr("Reading folder…", "ফোল্ডার পড়া হচ্ছে…")
+            Thread {
+                val list = ShareState.listTree(ctx, tree)
+                list.forEach { selected[it.id] = it }
+                msg = if (list.isEmpty()) tr("The folder has no files", "ফোল্ডারে কোনো ফাইল নেই") else ""
+            }.start()
+        }
+    }
     LaunchedEffect(Unit) { if (!granted) permLauncher.launch(mediaPermissions()) }
     LaunchedEffect(tab, granted) {
         items = if (tab == 0 || (!granted && tab != 2)) emptyList()
@@ -556,6 +576,9 @@ private fun Pick(mode: String, onBack: () -> Unit, onDone: () -> Unit) {
                     )
                     Button(onClick = { docLauncher.launch(arrayOf("*/*")) }, shape = CircleShape) {
                         Text(tr("Browse files", "ফাইল ব্রাউজ করুন"))
+                    }
+                    OutlinedButton(onClick = { treeLauncher.launch(null) }, shape = CircleShape) {
+                        Text(tr("Choose a whole folder", "পুরো ফোল্ডার বাছাই করুন"))
                     }
                 }
             } else if (!granted && tab != 2) {
@@ -887,13 +910,26 @@ private fun FilesScreen(onBack: () -> Unit) {
                 item { EmptyState(Ic.Folder, tr("No transfers yet", "এখনো কোনো ট্রান্সফার নেই")) }
             }
             items(history) { h ->
+                val ext = h.name.substringAfterLast('.', "").lowercase()
+                val isMedia = ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "mp4", "mkv", "webm", "mov", "3gp")
+                val thumb by produceState<ImageBitmap?>(null, h.uri) {
+                    value = if (h.uri.isNotEmpty() && h.ok && isMedia) withContext(Dispatchers.IO) {
+                        try {
+                            ctx.contentResolver.loadThumbnail(Uri.parse(h.uri), Size(96, 96), null).asImageBitmap()
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else null
+                }
                 val stamp = java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault())
                     .format(java.util.Date(h.time))
                 val arrow = if (h.dir == "in") "↓ " else "↑ "
                 FileRow(
                     arrow + h.name, h.size,
                     if (h.ok) Ic.Check else Ic.Close,
-                    if (h.ok) Green else MaterialTheme.colorScheme.error
+                    if (h.ok) Green else MaterialTheme.colorScheme.error,
+                    thumb = thumb,
+                    onClick = if (h.uri.isNotEmpty() && h.ok) ({ openUri(ctx, h.uri, h.name) }) else null
                 ) { Text(stamp, style = MaterialTheme.typography.bodySmall, color = muted()) }
             }
         }
@@ -1045,5 +1081,17 @@ private fun SettingsScreen(onBack: () -> Unit) {
                 color = muted(), fontSize = 13.sp
             )
         }
+    }
+}
+
+
+private fun openUri(ctx: Context, uri: String, name: String) {
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "*/*"
+    val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        ctx.startActivity(i)
+    } catch (_: Exception) {
+        Toast.makeText(ctx, tr("No app can open this file", "এই ফাইল খোলার মতো অ্যাপ নেই"), Toast.LENGTH_SHORT).show()
     }
 }

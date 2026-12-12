@@ -2,6 +2,8 @@ package com.hm.share
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.util.Size
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -10,6 +12,10 @@ import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -21,6 +27,21 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
     private val TOO_MANY = object : Response.IStatus {
         override fun getRequestStatus() = 429
         override fun getDescription() = "429 Too Many Requests"
+    }
+
+    private val CONFLICT = object : Response.IStatus {
+        override fun getRequestStatus() = 409
+        override fun getDescription() = "409 Conflict"
+    }
+
+    init {
+        // remove abandoned partial uploads older than 24 hours
+        try {
+            File(ctx.cacheDir, "hm_parts").listFiles()?.forEach {
+                if (System.currentTimeMillis() - it.lastModified() > 24 * 3600_000L) it.delete()
+            }
+        } catch (_: Exception) {
+        }
     }
 
     // wrong-PIN protection: 5 failures -> 60 second lock per client IP
@@ -61,10 +82,12 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
             path == "/api/files" && s.method == Method.GET -> listFiles()
             path == "/api/upload" && s.method == Method.POST -> upload(s, ip)
             path == "/zip" && s.method == Method.GET -> zipAll()
+            path == "/api/offset" && s.method == Method.GET -> offset(s)
+            path.startsWith("/thumb/") -> thumb(path.removePrefix("/thumb/"))
             path == "/api/text" && s.method == Method.GET ->
                 json(Response.Status.OK, JSONObject().put("text", ShareState.sharedText.value))
             path == "/api/text" && s.method == Method.POST -> receiveText(s, ip)
-            path.startsWith("/dl/") -> download(path.removePrefix("/dl/"))
+            path.startsWith("/dl/") -> download(path.removePrefix("/dl/"), s.parameters["inline"] != null)
             else -> text(Response.Status.NOT_FOUND, "not found")
         }
     }
@@ -72,7 +95,7 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
     private fun listFiles(): Response {
         val arr = JSONArray()
         ShareState.shared.value.forEach {
-            arr.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size))
+            arr.put(JSONObject().put("id", it.id).put("name", it.name).put("size", it.size).put("rel", it.rel))
         }
         return json(Response.Status.OK, JSONObject().put("files", arr))
     }
@@ -98,71 +121,149 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
         return false
     }
 
-    private fun upload(s: IHTTPSession, ip: String): Response {
-        if (!awaitApproval(ip)) return json(Response.Status.FORBIDDEN, JSONObject().put("error", "denied"))
-        val name = Uri.decode(s.headers["x-file-name"] ?: "file")
-            .substringAfterLast('/').substringAfterLast('\\').ifBlank { "file" }
-        val len = s.headers["content-length"]?.toLongOrNull()
-            ?: return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "length"))
+    private fun partsDir(): File = File(ctx.cacheDir, "hm_parts").also { it.mkdirs() }
 
+    private fun safeId(raw: String?): String {
+        val c = (raw ?: "").filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(64)
+        return c.ifBlank { java.util.UUID.randomUUID().toString().replace("-", "") }
+    }
+
+    /** Sub-folder path sent by the sender, cleaned so it can never leave the save folder. */
+    private fun safeRel(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return Uri.decode(raw).replace('\\', '/').split('/')
+            .map { seg -> seg.filter { it != ':' && it != '*' && it != '?' && it != '"' && it != '<' && it != '>' && it != '|' }.trim() }
+            .filter { it.isNotEmpty() && it != "." && it != ".." }
+            .take(12)
+            .joinToString("/") { it.take(80) }
+    }
+
+    // How many bytes of this upload are already stored (so the sender can resume)
+    private fun offset(s: IHTTPSession): Response {
+        val id = safeId(s.parameters["id"]?.firstOrNull())
+        val f = File(partsDir(), "$id.part")
+        return json(Response.Status.OK, JSONObject().put("offset", if (f.exists()) f.length() else 0L))
+    }
+
+    private fun saveToDownloads(name: String, rel: String, part: File): Pair<String, String>? {
+        val path = Environment.DIRECTORY_DOWNLOADS + "/" + Prefs.cleanFolder() + (if (rel.isEmpty()) "" else "/$rel")
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, mimeOf(name))
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + Prefs.cleanFolder())
+            put(MediaStore.Downloads.RELATIVE_PATH, path)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val resolver = ctx.contentResolver
-        val target = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: return json(Response.Status.INTERNAL_ERROR, JSONObject().put("error", "storage"))
-
+        val target = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        try {
+            resolver.openOutputStream(target)!!.use { out ->
+                part.inputStream().use { ins ->
+                    val buf = ByteArray(128 * 1024)
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        ShareState.touch()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            resolver.delete(target, null, null)
+            return null
+        }
+        resolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
         // MediaStore may rename duplicates ("name (1).jpg"): use the real saved name
         val savedName = try {
             resolver.query(target, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
         } catch (_: Exception) { null } ?: name
+        part.delete()
+        return savedName to target.toString()
+    }
+
+    // Resumable upload: the body holds the bytes from X-Offset to the end (X-Total = full size)
+    private fun upload(s: IHTTPSession, ip: String): Response {
+        val len = s.headers["content-length"]?.toLongOrNull()
+            ?: return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "length"))
+        if (!awaitApproval(ip)) return json(Response.Status.FORBIDDEN, JSONObject().put("error", "denied"))
+        val name = Uri.decode(s.headers["x-file-name"] ?: "file")
+            .substringAfterLast('/').substringAfterLast('\\').ifBlank { "file" }
+        val rel = safeRel(s.headers["x-rel-path"])
+        val total = s.headers["x-total"]?.toLongOrNull() ?: len
+        val offset = s.headers["x-offset"]?.toLongOrNull() ?: 0L
+        val part = File(partsDir(), safeId(s.headers["x-upload-id"]) + ".part")
+        val have = if (part.exists()) part.length() else 0L
+        if (offset != have) {
+            return json(CONFLICT, JSONObject().put("error", "offset").put("offset", have))
+        }
+        if (len < 0 || total < 0 || offset + len > total) {
+            return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "size"))
+        }
 
         var written = 0L
-        try {
-            resolver.openOutputStream(target)!!.use { out ->
-                val buf = ByteArray(64 * 1024)
-                val input = s.inputStream
-                while (written < len) {
-                    val want = minOf(buf.size.toLong(), len - written).toInt()
-                    val n = input.read(buf, 0, want)
-                    if (n < 0) break
-                    out.write(buf, 0, n)
-                    written += n
-                    ShareState.touch()
-                }
+        FileOutputStream(part, true).use { out ->
+            val buf = ByteArray(64 * 1024)
+            val input = s.inputStream
+            while (written < len) {
+                val want = minOf(buf.size.toLong(), len - written).toInt()
+                val n = input.read(buf, 0, want)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                written += n
+                ShareState.touch()
             }
-        } catch (e: Exception) {
-            resolver.delete(target, null, null)
-            ShareState.addHistory(ctx, HistoryItem(savedName, written, "in", System.currentTimeMillis(), false))
-            throw e
         }
-        if (written < len) {
-            resolver.delete(target, null, null)
-            ShareState.addHistory(ctx, HistoryItem(savedName, written, "in", System.currentTimeMillis(), false))
-            return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "incomplete"))
+        // Connection dropped: keep the partial file so the sender can resume
+        if (written < len) return json(Response.Status.BAD_REQUEST, JSONObject().put("error", "incomplete"))
+        if (part.length() < total) {
+            return json(Response.Status.OK, JSONObject().put("ok", true).put("partial", true).put("offset", part.length()))
         }
-        val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-        resolver.update(target, done, null, null)
-        ShareState.received.update { listOf(ReceivedFile(savedName, written)) + it }
-        ShareState.addHistory(ctx, HistoryItem(savedName, written, "in", System.currentTimeMillis(), true))
+
+        val saved = saveToDownloads(name, rel, part)
+            ?: return json(Response.Status.INTERNAL_ERROR, JSONObject().put("error", "storage"))
+        val label = (if (rel.isEmpty()) "" else "$rel/") + saved.first
+        ShareState.received.update { listOf(ReceivedFile(label, total)) + it }
+        ShareState.addHistory(ctx, HistoryItem(label, total, "in", System.currentTimeMillis(), true, saved.second))
         return json(Response.Status.OK, JSONObject().put("ok", true))
     }
 
-    private fun download(id: String): Response {
+    private val thumbCache = object : LinkedHashMap<String, ByteArray>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean = size > 80
+    }
+
+    // Small JPEG preview of a shared photo/video, made by the phone
+    private fun thumb(id: String): Response {
+        val f = ShareState.shared.value.firstOrNull { it.id == id }
+            ?: return text(Response.Status.NOT_FOUND, "not found")
+        val cached = synchronized(thumbCache) { thumbCache[id] }
+        val bytes: ByteArray = cached ?: run {
+            val bmp = try {
+                ctx.contentResolver.loadThumbnail(f.uri, Size(220, 220), null)
+            } catch (_: Exception) {
+                null
+            } ?: return text(Response.Status.NOT_FOUND, "no preview")
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
+            val b = out.toByteArray()
+            synchronized(thumbCache) { thumbCache[id] = b }
+            b
+        }
+        val res = newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong())
+        res.addHeader("Cache-Control", "max-age=300")
+        return res
+    }
+
+    private fun download(id: String, inline: Boolean): Response {
         val f = ShareState.shared.value.firstOrNull { it.id == id }
             ?: return text(Response.Status.NOT_FOUND, "not found")
         val stream = ctx.contentResolver.openInputStream(f.uri)
             ?: return text(Response.Status.NOT_FOUND, "not found")
-        ShareState.addHistory(ctx, HistoryItem(f.name, f.size, "out", System.currentTimeMillis(), true))
+        if (!inline) ShareState.addHistory(ctx, HistoryItem(f.name, f.size, "out", System.currentTimeMillis(), true))
         val mime = mimeOf(f.name)
         val res = if (f.size > 0) newFixedLengthResponse(Response.Status.OK, mime, TouchStream(stream), f.size)
         else newChunkedResponse(Response.Status.OK, mime, TouchStream(stream))
-        res.addHeader("Content-Disposition", "attachment; filename*=UTF-8''" + Uri.encode(f.name))
+        res.addHeader("Content-Disposition", (if (inline) "inline" else "attachment") + "; filename*=UTF-8''" + Uri.encode(f.name))
         return res
     }
 
@@ -201,12 +302,14 @@ class ShareServer(private val ctx: Context, port: Int) : NanoHTTPD(port) {
                     z.setLevel(0)
                     val used = HashSet<String>()
                     for (f in files) {
-                        var n = f.name
+                        val base = if (f.rel.isEmpty()) f.name else f.rel + "/" + f.name
+                        var n = base
                         var i = 1
                         while (!used.add(n)) {
-                            val dot = f.name.lastIndexOf('.')
-                            n = if (dot > 0) f.name.substring(0, dot) + " (" + i + ")" + f.name.substring(dot)
-                            else f.name + " (" + i + ")"
+                            val dot = base.lastIndexOf('.')
+                            n = if (dot > 0 && dot > base.lastIndexOf('/') + 1)
+                                base.substring(0, dot) + " (" + i + ")" + base.substring(dot)
+                            else base + " (" + i + ")"
                             i++
                         }
                         z.putNextEntry(ZipEntry(n))
